@@ -23,7 +23,11 @@ export interface VenueDocument extends Document {
   externalSource: string | null;
   /** OpenStreetMap reference "<node|way|relation>:<id>", unique when present. */
   osmRef: string | null;
-  /** Highest MapVersion.version stored for this venue; 0 means no map yet. */
+  /**
+   * Cache of the highest snapshot in `map_versions`; the log is the source of
+   * truth (ADR-002). After a crash it may lag one version behind until
+   * `reconcileMapPointers` aligns it on the next boot, and it never goes backwards.
+   */
   latestMapVersion: number;
   ownerId: string;
   createdAt: Date;

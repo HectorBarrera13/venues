@@ -15,7 +15,7 @@ concurrency:
 
 env:
   # mongodb-memory-server is only the local fallback of test:integration;
-  # CI provides a real replica set, so skip its ~600 MB binary download.
+  # CI provides a real MongoDB, so skip its ~600 MB binary download.
   MONGOMS_DISABLE_POSTINSTALL: "1"
 
 jobs:
@@ -50,13 +50,13 @@ jobs:
         run: npm run build
 
   integration:
-    # Runs the transactional and end-to-end suites against the same
-    # single-node mongo:7.0 replica set (rs0) that compose.yaml starts.
+    # Runs the concurrency and end-to-end suites against the same
+    # single standalone mongo:7.0 instance that compose.yaml starts (ADR-002).
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      DATABASE_URL: mongodb://localhost:27017/venue_db?replicaSet=rs0&directConnection=true
-      INTEGRATION_DATABASE_URL: mongodb://localhost:27017/venue_db_integration?replicaSet=rs0&directConnection=true
+      DATABASE_URL: mongodb://localhost:27017/venue_db
+      INTEGRATION_DATABASE_URL: mongodb://localhost:27017/venue_db_integration
       JWT_SECRET: ci-integration-secret
 
     steps:
@@ -69,17 +69,11 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      - name: Start MongoDB replica set
+      - name: Start MongoDB
         run: |
-          docker run -d --name venues-mongo -p 27017:27017 mongo:7.0 --replSet rs0 --bind_ip_all
+          docker run -d --name venues-mongo -p 27017:27017 mongo:7.0 --bind_ip_all
           for i in $(seq 1 30); do
             docker exec venues-mongo mongosh --quiet --eval "db.runCommand({ ping: 1 }).ok" && break
-            sleep 2
-          done
-          docker exec venues-mongo mongosh --quiet --eval \
-            "rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] })"
-          for i in $(seq 1 30); do
-            docker exec venues-mongo mongosh --quiet --eval "rs.status().myState" | grep -q '^1$' && break
             sleep 2
           done
 
@@ -91,9 +85,6 @@ jobs:
 
       - name: Check database connection and index contract
         run: npm run db:check
-
-      - name: Verify transactions (commit + rollback)
-        run: npm run db:verify-tx
 
       - name: Run integration and e2e tests
         run: npm run test:integration

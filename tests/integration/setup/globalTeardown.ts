@@ -1,6 +1,6 @@
-import type { MongoMemoryReplSet } from 'mongodb-memory-server';
+import type { MongoMemoryServer } from 'mongodb-memory-server';
 
 export default async function globalTeardown(): Promise<void> {
-  const replSet = (globalThis as { __VENUES_MONGO__?: MongoMemoryReplSet }).__VENUES_MONGO__;
-  if (replSet) await replSet.stop();
+  const mongod = (globalThis as { __VENUES_MONGO__?: MongoMemoryServer }).__VENUES_MONGO__;
+  if (mongod) await mongod.stop();
 }

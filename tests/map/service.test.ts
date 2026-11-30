@@ -1,8 +1,8 @@
 /**
  * VEN-203/VEN-204/VEN-205 service-level tests: check ordering, the versioned
- * transactional save with conflict retry, reads by version, and the immutable
- * repository surface. The stores are fakes; the dockerized replica-set run in CI
- * covers driver transactions themselves (see VEN-203 acceptance).
+ * append-only save with conflict retry, reads by version, and the immutable
+ * repository surface. The stores are fakes; the standalone-integration run in
+ * CI covers the unique-index serialization itself (see ADR-002).
  */
 import MapVersion from '../../src/entities/MapVersion';
 import Venue from '../../src/entities/Venue';
@@ -47,6 +47,9 @@ function fakeStore(): FakeStore {
   const versions: MapVersion[] = [];
   const calls: FakeStore['calls'] = [];
   let conflictTimes = 0;
+  /** Production (ADR-002) derives the next version from the log, not the pointer. */
+  const nextVersion = (venueId: string) =>
+    versions.reduce((highest, m) => (m.venueId === venueId ? Math.max(highest, m.version) : highest), 0) + 1;
   const store: FakeStore = {
     calls,
     versions,
@@ -54,9 +57,9 @@ function fakeStore(): FakeStore {
       calls.push({ venueId, map });
       if (conflictTimes > 0) {
         conflictTimes -= 1;
-        throw new MapVersionConflictError(venueId, versions.length + 1);
+        throw new MapVersionConflictError(venueId, nextVersion(venueId));
       }
-      const version = new MapVersion({ venueId, version: versions.length + 1, createdAt: new Date(), ...structuredClone(map) });
+      const version = new MapVersion({ venueId, version: nextVersion(venueId), createdAt: new Date(), ...structuredClone(map) });
       versions.push(version);
       return version;
     },
@@ -158,7 +161,8 @@ describe('MapService.getMap — reads (VEN-204)', () => {
     const saved = structuredClone(validBody);
     saved.seats[0].position = { x: 0.2, y: 0.6 };
     const v2 = await service.saveMap('venue-1', saved, user);
-    // The fake venue pointer moves the way the transactional store moves it in production.
+    // The fake venue pointer sits where the monotonic CAS leaves it: a
+    // projection of the log (highest saved version), never its authority.
     const withPointer = new MapService({ findById: async () => venue(2) }, stores.maps);
     expect(await withPointer.getMap('venue-1', 1)).toBe(v1);
     expect(await withPointer.getMap('venue-1')).toBe(v2);

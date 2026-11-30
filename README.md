@@ -88,7 +88,7 @@ By default, the server listens on `http://localhost:3000`.
 
 ### Running with Docker
 
-This service talks to MongoDB through the **native `mongodb` driver 6.x** (no ORM, no client codegen, no schema-push step). MongoDB must run as a **single-node replica set** (`rs0`) because the seat-map save uses multi-document transactions. `compose.yaml` provides both services and initializes `rs0` automatically on first boot.
+This service talks to MongoDB through the **native `mongodb` driver 6.x** (no ORM, no client codegen, no schema-push step). The store is a **single standalone `mongod`** — no replica set and no multi-document transactions (ADR-002): seat-map version integrity is guaranteed by the unique `(venueId, version)` index plus a monotonic pointer CAS that the service reconciles at boot. `compose.yaml` provides both services; nothing needs to be initiated.
 
 1. Copy the environment template and set a signing secret:
 
@@ -121,14 +121,6 @@ This service talks to MongoDB through the **native `mongodb` driver 6.x** (no OR
    npm run docker:logs
    ```
 
-5. Verify that transactions work (one commit and one forced rollback against `rs0`):
-
-   ```bash
-   npm run db:verify-tx:docker
-   ```
-
-   The seat-map save (`POST /venues/{id}/map`) writes the new version and moves `latestMapVersion` in a single MongoDB transaction; MongoDB only supports that on a replica set, so this check must print `Commit: ok` and `Rollback: ok`.
-
 Common lifecycle commands:
 
 | Command | Description |
@@ -142,10 +134,10 @@ Database data lives in the named Docker volume `venue-mongo-data`, so it survive
 
 ### MongoDB without Docker
 
-The service works against any MongoDB replica set, provided `DATABASE_URL` points at it. The service ensures its own indexes when it starts — there is no separate provisioning step:
+The service works against any single MongoDB instance (standalone is the design, ADR-002), provided `DATABASE_URL` points at it. The service ensures its own indexes and reconciles map pointers when it starts — there is no separate provisioning step:
 
 ```bash
-npm start           # connects, ensures the index contract, then listens
+npm start           # connects, ensures the index contract, reconciles pointers, then listens
 npm run db:check    # optional: verifies the store against that contract
 ```
 
@@ -156,7 +148,7 @@ The store contract lives in the code, not in an ORM schema:
 - `map_versions` is an immutable seat-map snapshot per version (`stage`, `zones`, `seats` as JSON, see [`docs/map-format.md`](docs/map-format.md)), unique on `venueId + version`.
 - `venue_owners` holds the owner ID and name; authentication remains owned by the Auth service.
 
-Every index the service relies on is created by `ensureIndexes` at boot, before the API starts listening — the `2dsphere` index on `venues.location`, the unique **partial** index on `venues.osmRef` (only string values take part, so venues without an OpenStreetMap reference never collide), the unique `venueId + version` index on `map_versions` (the one concurrent map saves conflict on), and the plain lookup indexes. If provisioning fails the process exits instead of serving traffic without its contract, so no deploy job or init container is needed. `npm run db:indexes` runs the same idempotent step by hand, and `npm run db:check` asserts the store against the contract, listing any missing or diverging index.
+Every index the service relies on is created by `ensureIndexes` at boot, before the API starts listening — the `2dsphere` index on `venues.location`, the unique **partial** index on `venues.osmRef` (only string values take part, so venues without an OpenStreetMap reference never collide), the unique `venueId + version` index on `map_versions` (the one concurrent map saves conflict on), and the plain lookup indexes. Then `reconcileMapPointers` adopts any snapshot a crash left behind the venue pointer (ADR-002). If provisioning fails the process exits instead of serving traffic without its contract, so no deploy job or init container is needed. `npm run db:indexes` runs the same idempotent step by hand, and `npm run db:check` asserts the store against the contract, listing any missing or diverging index (and any orphan snapshot awaiting the next boot).
 
 The venue routes use `VenueRepository.ts`, which stores records through the native driver. `POST /venues` creates a venue and its owner record when needed (`409` on a duplicate `osmRef`); `GET /venues` reads persisted venues as `{ data, pagination }`; `GET /venues/{id}` reads one venue or answers `404`. Both `/api/venues` aliases use the same repository. Data remains in MongoDB after the API process restarts.
 
@@ -178,27 +170,25 @@ The venue routes use `VenueRepository.ts`, which stores records through the nati
 | `npm run docker:logs` | `docker compose logs -f api` | Streams API container logs |
 | `npm run db:indexes:docker` | `docker compose exec api npm run db:indexes` | Ensures the store indexes in the containerized MongoDB (diagnostic; boot already does this) |
 | `npm run db:check:docker` | `docker compose exec api npm run db:check` | Pings MongoDB and asserts the index contract from inside the container |
-| `npm run db:verify-tx:docker` | `docker compose exec api npm run db:verify-tx` | Runs the transaction commit/rollback check inside the container |
 | `npm run dev` | `tsx watch src/server.ts` | Starts the server directly on the host (see Docker notes above) |
 | `npm start` | `npm run build && node dist/src/server.js` | Compiles and starts the server |
 | `npm test` | `jest` | Executes the unit test suite |
-| `npm run test:integration` | `jest --config jest.integration.config.cjs --runInBand` | Integration and e2e suites on a real MongoDB replica set (see below) |
+| `npm run test:integration` | `jest --config jest.integration.config.cjs --runInBand` | Integration and e2e suites on a real standalone MongoDB (see below) |
 | `npm run lint` | `eslint .` | Runs static code analysis |
 | `npm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.tests.json` | Compiles the service and checks TypeScript tests |
 | `npm run db:indexes` | `tsx scripts/ensure-indexes.ts` | Ensures every store index (2dsphere, partial unique `osmRef`, unique `venueId + version`, lookup indexes); same idempotent step the API runs on boot |
-| `npm run db:check` | `tsx scripts/check-database.ts` | Pings MongoDB using `DATABASE_URL` from `.env` and asserts the index contract; exits non-zero on any difference |
-| `npm run db:verify-tx` | `tsx scripts/verify-transaction.ts` | Commits one transaction and rolls another back; fails unless MongoDB is a working replica set |
+| `npm run db:check` | `tsx scripts/check-database.ts` | Pings MongoDB using `DATABASE_URL` from `.env`, asserts the index contract and reports the topology; exits non-zero on any difference |
 | `npm run openapi:generate` | `tsx scripts/generate-openapi.ts` | Generates `openapi.json` without starting the server |
 | `npm run token:make` | `tsx scripts/make-token.ts` | Mints a development access token (`scripts/make-token`) |
 
 ### Integration tests
 
-`npm run test:integration` runs `tests/integration/**` against the real app, the real MongoDB driver and a MongoDB **replica set**:
+`npm run test:integration` runs `tests/integration/**` against the real app, the real MongoDB driver and a **single standalone MongoDB** (ADR-002):
 
 - With `INTEGRATION_DATABASE_URL` set (CI, or your `docker compose` Mongo), it uses that database.
-- Without it, it boots a throw-away single-node replica set with `mongodb-memory-server` (the first run downloads a `mongod` binary), so no Docker is needed.
+- Without it, it boots a throw-away standalone `mongod` with `mongodb-memory-server` (the first run downloads a `mongod` binary), so no Docker is needed.
 
-In both cases the store indexes are ensured by the suite's global setup, which runs the same `ensureIndexes` step the API runs on boot. CI runs this suite in the `integration` job of `on_pr.yml` against `mongo:7.0` started with `--replSet rs0`, the same image as `compose.yaml`.
+In both cases the store indexes are ensured by the suite's global setup, which runs the same `ensureIndexes` step the API runs on boot. CI runs this suite in the `integration` job of `on_pr.yml` against a plain `mongo:7.0`, the same image as `compose.yaml`.
 
 ---
 
@@ -218,7 +208,7 @@ Detailed schema definitions, sample request payloads, and response bodies are do
 ```text
 venues/
 ├── .github/workflows/    # CI/CD pipelines (on_pr.yml, release.yml)
-├── compose.yaml          # Local stack: MongoDB (rs0) + API with hot reload
+├── compose.yaml          # Local stack: MongoDB (standalone) + API with hot reload
 ├── Dockerfile            # Image definitions: deps, dev (hot reload), prod
 ├── docs/                 # Detailed architecture and API documentation
 ├── context/              # Ticket D-Saster domain and product roadmap

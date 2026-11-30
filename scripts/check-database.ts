@@ -36,6 +36,13 @@ async function verify(): Promise<number> {
   await db.command({ ping: 1 });
   console.log('MongoDB connection is ready');
 
+  // ADR-002: the store is a single standalone instance by design (no replica
+  // set, no multi-document transactions). A replica set is not an error — it
+  // just means someone deployed something else — so this only reports.
+  const hello = (await db.command({ hello: 1 })) as { setName?: string; msg?: string };
+  const topology = hello.setName ? `replica set "${hello.setName}"` : 'standalone (by design, ADR-002)';
+  console.log(`Topology: ${topology}`);
+
   const byCollection = new Map<string, Collection<Document>>();
   const actualOf = async (name: string): Promise<Document[]> => {
     if (!byCollection.has(name)) byCollection.set(name, db.collection<Document>(name));
@@ -81,6 +88,24 @@ async function verify(): Promise<number> {
       .filter((indexName) => indexName !== '_id_' && !expectedNames.has(indexName));
     if (extras.length > 0) console.log(`EXTRA   ${name}: ${extras.join(', ')}`);
   }
+
+  // Orphan snapshots (log ahead of the pointer) are the accepted crash window
+  // of ADR-002, repaired by reconcileMapPointers on boot: reported, not fatal.
+  const orphans = await db.collection(COLLECTIONS.mapVersions).aggregate<{
+    _id: string;
+    highest: number;
+    pointer: number;
+  }>([
+    { $group: { _id: '$venueId', highest: { $max: '$version' } } },
+    { $lookup: { from: COLLECTIONS.venues, localField: '_id', foreignField: '_id', as: 'venue' } },
+    { $unwind: '$venue' },
+    { $match: { $expr: { $lt: ['$venue.latestMapVersion', '$highest'] } } },
+    { $project: { highest: 1, pointer: '$venue.latestMapVersion' } },
+  ]).toArray();
+  for (const orphan of orphans) {
+    console.log(`ORPHAN  venue ${orphan._id}: log holds v${orphan.highest}, pointer at v${orphan.pointer}`);
+  }
+  if (orphans.length > 0) console.log('        (reconcileMapPointers adopts these on the next boot — see ADR-002)');
 
   return differences;
 }

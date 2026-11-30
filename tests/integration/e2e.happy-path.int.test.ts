@@ -1,6 +1,6 @@
 /**
  * VEN-704 — End-to-end happy path against the real Express app, native
- * MongoDB driver and replica set (with 2dsphere + partial unique osmRef indexes).
+ * MongoDB driver and single standalone instance (with 2dsphere + partial unique osmRef indexes).
  *
  * Covers the full C1 -> C2/C3 -> C4 -> C5 lifecycle:
  *   1. Register an OSM-backed venue (201) + verify global dedupe (409).
