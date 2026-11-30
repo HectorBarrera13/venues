@@ -52,7 +52,7 @@ HTTP request
 
 - **Controllers (`src/controllers/`)**:
   Translate between HTTP and the application layer: read request data, call the service, and render the
-  result. They hold no business rules, never touch Prisma, and **never render an error response** — every
+  result. They hold no business rules, never touch the database driver, and **never render an error response** — every
   thrown value is forwarded to `next(error)`.
 
 - **Application Services (`src/services/`)**:
@@ -63,7 +63,7 @@ HTTP request
   Pure `Venue` entity with domain invariants and serialization helpers, free of framework dependencies.
 
 - **Repositories (`src/repositories/`)**:
-  The only code that talks to Prisma. `VenueRepository` implements the `VenueStore` contract that the
+  The only code that talks to the MongoDB driver. `VenueRepository` implements the `VenueStore` contract that the
   service depends on, so the adapter can be replaced without touching domain rules.
 
 ---
@@ -85,7 +85,7 @@ There is exactly one place where an error becomes an HTTP response: `src/middlew
 - `src/errors/ApiError.ts` carries the status a client must observe, with factories for `400`, `401`,
   `403`, `404`, and `500`.
 - `toHttpError()` maps any thrown value onto a status and message. `ApiError` reports its own status;
-  errors from third-party code (Prisma, body parsers) may expose `status` or `statusCode`; anything
+  errors from third-party code (the MongoDB driver, body parsers) may expose `status` or `statusCode`; anything
   unrecognized degrades to `500`.
 - `src/middleware/notFound.ts` turns unmatched routes into `404` before `errorHandler` runs.
 
