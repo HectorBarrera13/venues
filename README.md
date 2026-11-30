@@ -109,10 +109,10 @@ This service talks to MongoDB through the **native `mongodb` driver 6.x** (no OR
 
    The `api` container bind-mounts the working directory and runs `tsx watch`, so editing files on the host reloads the server automatically.
 
-3. Ensure the store indexes once (collections are created implicitly on first write):
+3. The `api` container ensures its own store indexes on boot (collections are created implicitly on first write), so there is nothing to provision by hand. Once it is up, verify the contract with:
 
    ```bash
-   npm run db:indexes:docker
+   npm run db:check:docker
    ```
 
 4. Follow the logs:
@@ -142,11 +142,11 @@ Database data lives in the named Docker volume `venue-mongo-data`, so it survive
 
 ### MongoDB without Docker
 
-The service works against any MongoDB replica set, provided `DATABASE_URL` points at it:
+The service works against any MongoDB replica set, provided `DATABASE_URL` points at it. The service ensures its own indexes when it starts — there is no separate provisioning step:
 
 ```bash
-npm run db:indexes
-npm run db:check
+npm start           # connects, ensures the index contract, then listens
+npm run db:check    # optional: verifies the store against that contract
 ```
 
 The store contract lives in the code, not in an ORM schema:
@@ -156,7 +156,7 @@ The store contract lives in the code, not in an ORM schema:
 - `map_versions` is an immutable seat-map snapshot per version (`stage`, `zones`, `seats` as JSON, see [`docs/map-format.md`](docs/map-format.md)), unique on `venueId + version`.
 - `venue_owners` holds the owner ID and name; authentication remains owned by the Auth service.
 
-`npm run db:indexes` creates every index the service relies on — the `2dsphere` index on `venues.location`, the unique **partial** index on `venues.osmRef` (only string values take part, so venues without an OpenStreetMap reference never collide), the unique `venueId + version` index on `map_versions`, and the plain lookup indexes. The script is idempotent, so it doubles as the deploy-time provisioning job (e.g. a Kubernetes `Job`/`initContainer` running it before the API serves traffic).
+Every index the service relies on is created by `ensureIndexes` at boot, before the API starts listening — the `2dsphere` index on `venues.location`, the unique **partial** index on `venues.osmRef` (only string values take part, so venues without an OpenStreetMap reference never collide), the unique `venueId + version` index on `map_versions` (the one concurrent map saves conflict on), and the plain lookup indexes. If provisioning fails the process exits instead of serving traffic without its contract, so no deploy job or init container is needed. `npm run db:indexes` runs the same idempotent step by hand, and `npm run db:check` asserts the store against the contract, listing any missing or diverging index.
 
 The venue routes use `VenueRepository.ts`, which stores records through the native driver. `POST /venues` creates a venue and its owner record when needed (`409` on a duplicate `osmRef`); `GET /venues` reads persisted venues as `{ data, pagination }`; `GET /venues/{id}` reads one venue or answers `404`. Both `/api/venues` aliases use the same repository. Data remains in MongoDB after the API process restarts.
 
@@ -176,8 +176,8 @@ The venue routes use `VenueRepository.ts`, which stores records through the nati
 | `npm run docker:up` | `docker compose up -d --build` | Alias that builds and starts MongoDB plus the API with hot reload |
 | `npm run docker:down` | `docker compose down` | Stops and removes the containers |
 | `npm run docker:logs` | `docker compose logs -f api` | Streams API container logs |
-| `npm run db:indexes:docker` | `docker compose exec api npm run db:indexes` | Creates the store indexes in the containerized MongoDB |
-| `npm run db:check:docker` | `docker compose exec api npm run db:check` | Pings MongoDB from inside the container |
+| `npm run db:indexes:docker` | `docker compose exec api npm run db:indexes` | Ensures the store indexes in the containerized MongoDB (diagnostic; boot already does this) |
+| `npm run db:check:docker` | `docker compose exec api npm run db:check` | Pings MongoDB and asserts the index contract from inside the container |
 | `npm run db:verify-tx:docker` | `docker compose exec api npm run db:verify-tx` | Runs the transaction commit/rollback check inside the container |
 | `npm run dev` | `tsx watch src/server.ts` | Starts the server directly on the host (see Docker notes above) |
 | `npm start` | `npm run build && node dist/src/server.js` | Compiles and starts the server |
@@ -185,8 +185,8 @@ The venue routes use `VenueRepository.ts`, which stores records through the nati
 | `npm run test:integration` | `jest --config jest.integration.config.cjs --runInBand` | Integration and e2e suites on a real MongoDB replica set (see below) |
 | `npm run lint` | `eslint .` | Runs static code analysis |
 | `npm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.tests.json` | Compiles the service and checks TypeScript tests |
-| `npm run db:indexes` | `tsx scripts/ensure-indexes.ts` | Ensures every store index (2dsphere, partial unique `osmRef`, unique `venueId + version`, lookup indexes); idempotent |
-| `npm run db:check` | `tsx scripts/check-database.ts` | Pings MongoDB using `DATABASE_URL` from `.env` |
+| `npm run db:indexes` | `tsx scripts/ensure-indexes.ts` | Ensures every store index (2dsphere, partial unique `osmRef`, unique `venueId + version`, lookup indexes); same idempotent step the API runs on boot |
+| `npm run db:check` | `tsx scripts/check-database.ts` | Pings MongoDB using `DATABASE_URL` from `.env` and asserts the index contract; exits non-zero on any difference |
 | `npm run db:verify-tx` | `tsx scripts/verify-transaction.ts` | Commits one transaction and rolls another back; fails unless MongoDB is a working replica set |
 | `npm run openapi:generate` | `tsx scripts/generate-openapi.ts` | Generates `openapi.json` without starting the server |
 | `npm run token:make` | `tsx scripts/make-token.ts` | Mints a development access token (`scripts/make-token`) |
@@ -198,7 +198,7 @@ The venue routes use `VenueRepository.ts`, which stores records through the nati
 - With `INTEGRATION_DATABASE_URL` set (CI, or your `docker compose` Mongo), it uses that database.
 - Without it, it boots a throw-away single-node replica set with `mongodb-memory-server` (the first run downloads a `mongod` binary), so no Docker is needed.
 
-In both cases the store indexes are ensured with `npm run db:indexes` first. CI runs this suite in the `integration` job of `on_pr.yml` against `mongo:7.0` started with `--replSet rs0`, the same image as `compose.yaml`.
+In both cases the store indexes are ensured by the suite's global setup, which runs the same `ensureIndexes` step the API runs on boot. CI runs this suite in the `integration` job of `on_pr.yml` against `mongo:7.0` started with `--replSet rs0`, the same image as `compose.yaml`.
 
 ---
 
