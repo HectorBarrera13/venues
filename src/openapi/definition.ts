@@ -157,7 +157,8 @@ function mapOperations(suffix: string): PathItemObject {
     post: {
       operationId: `saveVenueMap${suffix}`,
       summary: 'Save a new seat map version',
-      description: 'Stores the payload as version latestMapVersion + 1. Versions are immutable. '
+      description: 'Stores the payload as an immutable snapshot: version = highest saved version + 1, '
+        + 'serialized by the unique (venueId, version) index and retried on conflict. '
         + 'Requires the VENUE_OWNER role and ownership of the venue. Format: docs/map-format.md.',
       parameters: [idParameter],
       security: partnerSecurity,

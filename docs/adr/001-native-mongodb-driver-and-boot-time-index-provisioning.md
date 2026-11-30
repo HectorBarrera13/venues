@@ -1,6 +1,6 @@
 # ADR-001: Native MongoDB driver and boot-time index provisioning
 
-- **Status:** Accepted
+- **Status:** Accepted — **Decision 2 superseded by ADR-002** (single standalone instance)
 - **Date:** 2026-11-30
 - **Ticket:** VEN-801
 - **Context:** Replacement of the follow-up review of the `feature/VEN-801-replace-prisma-with-mongodb-driver` PR
@@ -19,7 +19,7 @@ Only CI (a workflow step) and the compose runbook (a manual command) created ind
 
 1. **Native driver, code-owned store contract.** The store is described by `src/database/documents.ts` (document shapes; `_id` is the UUID string the API exposes) and `src/database/indexes.ts` (the full 7-index contract: 6 on `venues`, 1 on `map_versions`). There is no ORM schema file to keep in sync.
 
-2. **`rs0` is kept.** Multi-document transactions (the seat-map save writes the new `map_versions` document and bumps `venues.latestMapVersion` atomically) require a replica set on MongoDB. The compose `mongo:7.0 --replSet rs0` and the CI service are unchanged.
+2. **`rs0` is kept.** *(Superseded by ADR-002: the store now runs as a single standalone `mongod` and the seat-map save no longer uses multi-document transactions — version integrity moved to the unique `venueId + version` index plus a monotonic pointer CAS. This decision, and the `--replSet rs0` in compose/CI it relied on, are historical.)*
 
 3. **Provisioning moves into the service boot.** `src/server.ts` runs `ensureIndexes(db)` between connecting and listening, **fail-fast**: if the connection or index creation fails, the process exits instead of serving traffic without its contract. `ensureIndexes` is idempotent and reconciles conflicting definitions (drop + recreate), which also renames Prisma-era indexes that exist under a different name.
 
@@ -30,7 +30,7 @@ Only CI (a workflow step) and the compose runbook (a manual command) created ind
 
 ## Alternatives considered
 
-- **Keep Prisma** — rejected: the ORM layer was removed deliberately (driver-level control of transactions and GeoJSON queries, one less codegen dependency).
+- **Keep Prisma** — rejected: the ORM layer was removed deliberately (driver-level control of GeoJSON queries and index provisioning, one less codegen dependency). The mention of "control of transactions" predated ADR-002, which retired transactions altogether for a standalone store.
 - **Deploy-time provisioning job (`Job`/`initContainer` running the script)** — rejected: the platform's deploy path has no hook that runs such a job; documenting a mechanism nobody wires up was the original review objection.
 - **Lazy/degraded boot** (log a warning and serve anyway) — rejected: every index in the contract is load-bearing for a correctness guarantee (unique conflict detection, geo search, osmRef dedupe). Serving without them trades a loud failure for silent data corruption.
 

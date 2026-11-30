@@ -292,10 +292,13 @@ Both are also mounted under `/api/venues/{id}/map`. Map bodies may be up to 10 M
 **Saving (`POST`).** Check order: `401` missing token, `403` role or non-owner, `404`
 unknown venue, `400` malformed payload (field path in the message), `422` with
 `{ "error": "Map validation failed", "errors": [...] }` listing every rule violation at
-once. On success the payload is stored **transactionally** as version
-`latestMapVersion + 1` and `Venue.latestMapVersion` moves with it in the same
-transaction; concurrent saves are serialized by the unique `(venueId, version)` index
-(the loser retries on the fresh pointer), so two saves never collide or lose an update.
+once. On success the payload is stored as an **append-only snapshot**: version
+`highest saved version + 1` (derived from the version log, not from the venue pointer),
+serialized by the unique `(venueId, version)` index and retried by the service on
+conflict, so two saves never collide or lose an update. `Venue.latestMapVersion` is a
+projection of that log: it is moved with a monotonic compare-and-swap after the
+snapshot lands, so it never goes backwards and may lag one version behind until the
+service reconciles pointers at boot (ADR-002). Reads always consult the log.
 
 **Immutability (VEN-205).** Stored versions are never updated or deleted: the map
 repository exposes only `saveNewVersion`, `findLatest` and `findByVenueVersion`, and no
