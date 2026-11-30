@@ -6,7 +6,7 @@ import {
   escapeRegex,
   VenueRepository,
 } from '../../src/repositories/VenueRepository';
-import { createInMemoryMongoPrisma, toStoredVenueDoc } from './helpers';
+import { createInMemoryMongoDb, toStoredVenueDoc } from './helpers';
 
 describe('Venue search repository & geospatial builders', () => {
   describe('escapeRegex & buildDiacriticInsensitiveExactPattern', () => {
@@ -152,7 +152,7 @@ describe('Venue search repository & geospatial builders', () => {
           createdAt: '2026-01-03T10:00:00.000Z',
         }),
       ];
-      const client = createInMemoryMongoPrisma(docs);
+      const client = createInMemoryMongoDb(docs);
       const repository = new VenueRepository(client as any);
 
       const geoResult = await repository.search({
@@ -177,14 +177,19 @@ describe('Venue search repository & geospatial builders', () => {
     });
 
     it('handles empty meta array and $numberLong total cleanly', async () => {
-      const client = {
-        venue: {
-          aggregateRaw: jest.fn().mockResolvedValueOnce([{ items: [], meta: [] }]).mockResolvedValueOnce([
-            { items: [], meta: [{ total: { $numberLong: '45' } }] },
-          ]),
-        },
+      const aggregateResults: unknown[][] = [
+        [{ items: [], meta: [] }],
+        [{ items: [], meta: [{ total: { $numberLong: '45' } }] }],
+      ];
+      let aggregateCalls = 0;
+      const db = {
+        collection: () => ({
+          aggregate: () => ({
+            toArray: async () => aggregateResults[aggregateCalls++] ?? [],
+          }),
+        }),
       };
-      const repository = new VenueRepository(client as any);
+      const repository = new VenueRepository(db as any);
 
       await expect(repository.search({ skip: 0, take: 20, filters: { country: 'MX' } })).resolves.toEqual({
         items: [],

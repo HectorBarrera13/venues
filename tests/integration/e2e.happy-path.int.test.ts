@@ -1,6 +1,6 @@
 /**
- * VEN-704 — End-to-end happy path against the real Express app, Prisma client
- * and MongoDB replica set (with 2dsphere + partial unique osmRef indexes).
+ * VEN-704 — End-to-end happy path against the real Express app, native
+ * MongoDB driver and replica set (with 2dsphere + partial unique osmRef indexes).
  *
  * Covers the full C1 -> C2/C3 -> C4 -> C5 lifecycle:
  *   1. Register an OSM-backed venue (201) + verify global dedupe (409).
@@ -19,7 +19,7 @@ import request from 'supertest';
 import app from '../../src/app';
 import { AUTH_CONFIG } from '../../src/auth/authConfig';
 import { expectToMatchContract } from '../contracts/openapiContract';
-import { prisma, resetDatabase } from './setup/database';
+import { disconnectDatabase, resetDatabase } from './setup/database';
 
 const E2E_SECRET = process.env.JWT_SECRET || 'e2e-integration-secret';
 process.env.JWT_SECRET = E2E_SECRET;
@@ -81,7 +81,7 @@ function splitBalconyMap(): typeof validMapV1 {
 beforeEach(resetDatabase);
 afterAll(async () => {
   await resetDatabase();
-  await prisma.$disconnect();
+  await disconnectDatabase();
 });
 
 describe('Venues full lifecycle E2E (VEN-704)', () => {
