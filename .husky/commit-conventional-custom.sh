@@ -25,7 +25,7 @@ PREFIX=${FIRST_WORD/%?}
 
 echo "message: ${MESSAGE}"
 
-if ! [[ " ${ALLOWED_PREFIXES[*]}: " =~ " ${PREFIX} " ]]; then
+if ! [[ " ${ALLOWED_PREFIXES[*]} " =~ " ${PREFIX} " ]]; then
   echo -e "${TERMINAL_RED} ======ERROR====== ${TERMINAL_NO_COLOR}"
   echo "Commit message format should be:"
   echo -e "${TERMINAL_BLUE}   <prefix>: <message> (<ticket>) ${TERMINAL_NO_COLOR}"
