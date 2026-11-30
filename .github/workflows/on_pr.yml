@@ -89,7 +89,7 @@ jobs:
       - name: Ensure store indexes
         run: npm run db:indexes
 
-      - name: Check database connection
+      - name: Check database connection and index contract
         run: npm run db:check
 
       - name: Verify transactions (commit + rollback)
