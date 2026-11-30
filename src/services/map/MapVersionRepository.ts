@@ -3,10 +3,17 @@
  *
  * By design this store exposes only `saveNewVersion` and reads: there is no
  * update or delete path anywhere in the service — versions are immutable and
- * the contract test in tests/map/repository.test.ts asserts that surface.
+ * the contract test in tests/map/service.test.ts asserts that surface.
  * The unique index `venueId_version` (see src/database/indexes.ts) makes
  * concurrent saves of the same version impossible; one of them gets
- * `MapVersionConflictError` and the service retries with the freshly read pointer.
+ * `MapVersionConflictError` and the service retries with the freshly read log.
+ *
+ * The store is a single standalone MongoDB (ADR-002): there are no
+ * multi-document transactions. Atomicity comes from two invariants instead:
+ * the version number is derived from the log (highest `map_versions` entry +
+ * 1), never from the venue pointer, and the pointer is moved with a monotonic
+ * compare-and-swap — so it never goes backwards and a snapshot committed
+ * before a crash is adopted by `reconcileMapPointers` on the next boot.
  */
 import { randomUUID } from 'node:crypto';
 import { MongoServerError, type Db, type MongoClient } from 'mongodb';
@@ -62,48 +69,45 @@ export class MapVersionRepository implements MapVersionStore {
   }
 
   /**
-   * Inserts version `latestMapVersion + 1` and moves the venue pointer in ONE
-   * transaction: if either write fails, nothing is persisted and the pointer
-   * stays where it was.
+   * Appends version `max(log) + 1` and then moves the venue pointer with a
+   * monotonic CAS. There is no transaction (ADR-002): the unique
+   * `venueId_version` index serializes concurrent saves, and a crash between
+   * the two writes leaves at most a snapshot the pointer has not adopted yet —
+   * `reconcileMapPointers` aligns it on the next boot, and reads use the log.
    */
   async saveNewVersion(venueId: string, map: MapPayload): Promise<MapVersion> {
-    let attemptedVersion = 0;
-    const session = this.client.startSession();
+    const venues = this.db.collection<VenueDocument>(COLLECTIONS.venues);
+    const versions = this.db.collection<MapVersionDocument>(COLLECTIONS.mapVersions);
+
+    const venue = await venues.findOne({ _id: venueId });
+    if (!venue) throw ApiError.notFound(`Venue "${venueId}" not found`);
+
+    // The log is the source of truth; latestMapVersion is a projection of it.
+    const top = await versions.findOne({ venueId }, { sort: { version: -1 }, projection: { version: 1 } });
+    const version = (top?.version ?? 0) + 1;
+
+    const document: MapVersionDocument = {
+      _id: randomUUID(),
+      venueId,
+      version,
+      stage: map.stage,
+      zones: map.zones,
+      seats: map.seats,
+      createdAt: new Date(),
+    };
     try {
-      let created: MapVersionDocument | undefined;
-      await session.withTransaction(async () => {
-        const venues = this.db.collection<VenueDocument>(COLLECTIONS.venues);
-        const versions = this.db.collection<MapVersionDocument>(COLLECTIONS.mapVersions);
-
-        const venue = await venues.findOne({ _id: venueId }, { session });
-        if (!venue) throw ApiError.notFound(`Venue "${venueId}" not found`);
-        const version = venue.latestMapVersion + 1;
-        attemptedVersion = version;
-
-        const document: MapVersionDocument = {
-          _id: randomUUID(),
-          venueId,
-          version,
-          stage: map.stage,
-          zones: map.zones,
-          seats: map.seats,
-          createdAt: new Date(),
-        };
-        await versions.insertOne(document, { session });
-        await venues.updateOne({ _id: venueId }, { $set: { latestMapVersion: version } }, { session });
-        created = document;
-      });
-      if (!created) throw ApiError.notFound(`Venue "${venueId}" not found`);
-      return toDomain(created);
+      // The unique (venueId, version) index resolves concurrent saves:
+      // the loser gets E11000 and the service retries against the fresh log.
+      await versions.insertOne(document);
     } catch (error) {
       if (isUniqueViolation(error)) {
-        // The version number read in this transaction was taken by a concurrent save.
-        throw new MapVersionConflictError(venueId, attemptedVersion);
+        throw new MapVersionConflictError(venueId, version);
       }
       throw error;
-    } finally {
-      await session.endSession();
     }
+    // Monotonic CAS: the pointer never moves backwards, even racing a retry.
+    await venues.updateOne({ _id: venueId, latestMapVersion: { $lt: version } }, { $set: { latestMapVersion: version } });
+    return toDomain(document);
   }
 
   async findByVenueVersion(venueId: string, version: number): Promise<MapVersion | null> {

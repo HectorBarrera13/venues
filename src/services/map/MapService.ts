@@ -3,9 +3,9 @@
  *
  * `saveMap` enforces the documented check order — 404 unknown venue, 403 not the
  * owner, 400 malformed payload, 422 business rules — and only then delegates the
- * atomic `version = latestMapVersion + 1` write to the store. A concurrent save
+ * `version = (highest saved version) + 1` append to the store. A concurrent save
  * that commits the same version first makes the store throw `MapVersionConflictError`;
- * the retry reads the fresh pointer again, so parallel saves end up on consecutive
+ * the retry reads the fresh log again, so parallel saves end up on consecutive
  * versions instead of losing an update.
  */
 import type { AuthenticatedUser } from '../../auth/AuthenticatedUser';
@@ -54,7 +54,8 @@ export class MapService {
     if (!venue) throw ApiError.notFound(`Venue "${venueId}" not found`);
 
     if (version === undefined) {
-      if (venue.latestMapVersion < 1) throw ApiError.notFound(`Venue "${venueId}" has no map yet`);
+      // The log is the authority: a snapshot committed before a crash is
+      // readable even while latestMapVersion has not caught up (ADR-002).
       const latest = await this.maps.findLatest(venueId);
       if (!latest) throw ApiError.notFound(`Venue "${venueId}" has no map yet`);
       return latest;

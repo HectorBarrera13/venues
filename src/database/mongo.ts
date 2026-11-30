@@ -23,7 +23,7 @@ export function getClient(): MongoClient {
   if (!instance) {
     const url = process.env.DATABASE_URL;
     if (!url) {
-      throw new Error('DATABASE_URL is not set — copy .env.example to .env (mongodb:// user must run on a replica set)');
+      throw new Error('DATABASE_URL is not set — copy .env.example to .env (a single standalone mongodb:// instance is enough, see ADR-002)');
     }
     instance = new MongoClient(url);
   }
