@@ -9,8 +9,9 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server';
  * - Otherwise it boots a throw-away single-node replica set in memory, so the
  *   suite also runs on machines without Docker.
  *
- * Either way the schema and raw indexes are pushed with `npm run db:push`,
- * exactly as an operator would do it.
+ * With the native driver there is no schema to push: collections appear on
+ * first write, and the only provisioning step is `npm run db:indexes`
+ * (idempotent), exactly as an operator runs it at deploy time.
  */
 const MONGO_VERSION = '7.0.14';
 const DATABASE = 'venue_db_integration';
@@ -27,9 +28,9 @@ export default async function globalSetup(): Promise<void> {
     url = replSet.getUri(DATABASE);
   }
 
-  // Inherited by the test process: src/database/prisma.ts reads it at import
-  // time and dotenv never overrides a variable that is already set.
+  // Inherited by the test process: src/database/mongo.ts reads DATABASE_URL
+  // lazily on first use and dotenv never overrides a variable that is set.
   process.env.DATABASE_URL = url;
 
-  execSync('npm run db:push', { stdio: 'inherit', env: { ...process.env, DATABASE_URL: url } });
+  execSync('npm run db:indexes', { stdio: 'inherit', env: { ...process.env, DATABASE_URL: url } });
 }

@@ -1,3 +1,4 @@
+import { MongoServerError } from 'mongodb';
 import { VenueService } from '../src/services/VenueService';
 import Venue from '../src/entities/Venue';
 import ApiError from '../src/errors/ApiError';
@@ -174,7 +175,9 @@ describe('VenueService', () => {
       repository.findByOsmRef
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce(buildVenue({ id: 'venue-winner', osmRef: 'way:42' }));
-      repository.save.mockRejectedValue(Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }));
+      const violation = new MongoServerError({ message: 'E11000 duplicate key error on osmRef' });
+      violation.code = 11000;
+      repository.save.mockRejectedValue(violation);
 
       const error = await service.registerVenue({ ...validVenuePayload, osmRef: 'way:42' }, owner).catch((e) => e);
 

@@ -1,8 +1,8 @@
 import Venue, { haversineDistanceKm, type VenueProps } from '../../src/entities/Venue';
 
+/** Stored shape of a venue document, as the native driver keeps it. */
 export interface StoredVenueDoc {
   _id: string;
-  id: string;
   name: string;
   nameNormalized: string;
   description: string | null;
@@ -22,7 +22,6 @@ export function toStoredVenueDoc(props: VenueProps): StoredVenueDoc {
   const venue = new Venue(props);
   return {
     _id: venue.id,
-    id: venue.id,
     name: venue.name,
     nameNormalized: venue.nameNormalized,
     description: venue.description,
@@ -65,34 +64,54 @@ function matchesMongoFilter(doc: StoredVenueDoc, filter: Record<string, unknown>
   return true;
 }
 
+/** Mimics the driver's chainable FindCursor for the subset the repository uses. */
+function makeCursor(initial: StoredVenueDoc[]) {
+  let rows = [...initial];
+  const cursor = {
+    sort(spec: Record<string, number>) {
+      rows.sort((a, b) => {
+        for (const [field, direction] of Object.entries(spec)) {
+          let diff = 0;
+          if (field === 'createdAt') diff = a.createdAt.getTime() - b.createdAt.getTime();
+          else if (field === '_id') diff = a._id.localeCompare(b._id);
+          if (diff !== 0) return diff * direction;
+        }
+        return 0;
+      });
+      return cursor;
+    },
+    skip(n: number) {
+      rows = rows.slice(n);
+      return cursor;
+    },
+    limit(n: number) {
+      rows = rows.slice(0, n);
+      return cursor;
+    },
+    toArray: async () => rows.map((doc) => ({ ...doc })),
+  };
+  return cursor;
+}
+
 /**
- * Simulates the subset of Prisma MongoDB methods (`findMany`, `count`,
- * `findUnique`, `aggregateRaw` with `$geoNear`/`$match`/`$sort`/`$facet`)
- * against an in-memory venue array for deterministic C5 tests.
+ * Simulates the subset of the native driver the C5 search path touches
+ * (`find`, `findOne`, `countDocuments` and `aggregate` with
+ * `$geoNear`/`$match`/`$sort`/`$facet`) against an in-memory venue array,
+ * so search tests stay deterministic without a live mongod.
  */
-export function createInMemoryMongoPrisma(store: StoredVenueDoc[]) {
-  return {
-    venue: {
-      findMany: jest.fn(async (args: { where?: { latestMapVersion?: { gte?: number } }; skip?: number; take?: number } = {}) => {
-        const minVersion = args.where?.latestMapVersion?.gte ?? 0;
-        const filtered = store
-          .filter((doc) => doc.latestMapVersion >= minVersion)
-          .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
-        const skip = args.skip ?? 0;
-        const take = args.take ?? filtered.length;
-        return filtered.slice(skip, skip + take);
-      }),
-      count: jest.fn(async (args: { where?: { latestMapVersion?: { gte?: number } } } = {}) => {
-        const minVersion = args.where?.latestMapVersion?.gte ?? 0;
-        return store.filter((doc) => doc.latestMapVersion >= minVersion).length;
-      }),
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
-        store.find((doc) => doc.id === where.id) ?? null
-      ),
-      findFirst: jest.fn(async ({ where }: { where: { osmRef?: string } }) =>
-        store.find((doc) => doc.osmRef === where.osmRef) ?? null
-      ),
-      aggregateRaw: jest.fn(async ({ pipeline }: { pipeline: Record<string, unknown>[] }) => {
+export function createInMemoryMongoDb(store: StoredVenueDoc[]) {
+  const venuesCollection = {
+    find: jest.fn((filter: Record<string, unknown> = {}) =>
+      makeCursor(store.filter((doc) => matchesMongoFilter(doc, filter)))
+    ),
+    findOne: jest.fn(async (filter: Record<string, unknown> = {}) =>
+      store.find((doc) => matchesMongoFilter(doc, filter)) ?? null
+    ),
+    countDocuments: jest.fn(async (filter: Record<string, unknown> = {}) =>
+      store.filter((doc) => matchesMongoFilter(doc, filter)).length
+    ),
+    aggregate: jest.fn((pipeline: Record<string, unknown>[] = []) => ({
+      toArray: async () => {
         let rows: Array<StoredVenueDoc & { distanceMeters?: number }> = store.map((doc) => ({ ...doc }));
 
         for (const stage of pipeline) {
@@ -132,20 +151,20 @@ export function createInMemoryMongoPrisma(store: StoredVenueDoc[]) {
             };
             const skip = facet.items.find((s) => '$skip' in s)?.$skip ?? 0;
             const limit = facet.items.find((s) => '$limit' in s)?.$limit ?? rows.length;
-            const serializedItems = rows.slice(skip, skip + limit).map((doc) => ({
-              ...doc,
-              createdAt: { $date: doc.createdAt.toISOString() },
-            }));
             return [
               {
-                items: serializedItems,
+                items: rows.slice(skip, skip + limit),
                 meta: rows.length > 0 ? [{ total: rows.length }] : [],
               },
             ];
           }
         }
         return [];
-      }),
-    },
+      },
+    })),
+  };
+
+  return {
+    collection: (name: string) => (name === 'venues' ? venuesCollection : {}),
   };
 }

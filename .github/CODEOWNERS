@@ -13,4 +13,8 @@
 /.github/                       @cristTianDeMartino
 
 # P1 — Shared Database Schema
-/prisma/schema.prisma           @HectorBarrera13
+# The venue store contract (collections, index definitions, driver client)
+# is the schema of record: there is no ORM schema file.
+/src/database/documents.ts      @HectorBarrera13
+/src/database/indexes.ts        @HectorBarrera13
+/src/database/mongo.ts          @HectorBarrera13

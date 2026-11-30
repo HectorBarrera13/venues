@@ -1,37 +1,52 @@
 import { checkTransactions, PROBE_ID_PREFIX } from '../src/database/transactionCheck';
 
-type Owner = { id: string; name: string };
+type Owner = { _id: string; name: string };
 
 /**
- * Minimal Prisma double with real commit/rollback semantics: writes made
- * inside `$transaction` are staged and only applied when the callback resolves.
+ * Minimal MongoClient double with real commit/rollback semantics: writes made
+ * inside a transaction are staged and only applied when the callback resolves.
  */
 function fakeClient({ setName = 'rs0', transactional = true }: { setName?: string; transactional?: boolean } = {}) {
   const owners = new Map<string, Owner>();
-  const ownerApi = (target: Map<string, Owner>) => ({
-    create: jest.fn(async ({ data }: { data: Owner }) => {
-      target.set(data.id, data);
-      return data;
-    }),
-    findUnique: jest.fn(async ({ where }: { where: { id: string } }) => owners.get(where.id) ?? null),
-    deleteMany: jest.fn(async ({ where }: { where: { id: { startsWith: string } } }) => {
-      for (const id of [...owners.keys()]) if (id.startsWith(where.id.startsWith)) owners.delete(id);
-      return { count: 0 };
-    }),
-  });
+  let staged: Map<string, Owner> | null = null;
 
-  const client = {
-    owners,
-    $runCommandRaw: jest.fn(async () => (setName ? { setName } : {})),
-    venueOwner: ownerApi(owners),
-    $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
-      const staged = transactional ? new Map<string, Owner>() : owners;
-      const result = await fn({ venueOwner: ownerApi(staged) });
-      for (const [id, owner] of staged) owners.set(id, owner);
-      return result;
+  const ownersCollection = {
+    insertOne: jest.fn(async (doc: Owner) => {
+      (staged ?? owners).set(doc._id, doc);
+      return { acknowledged: true };
+    }),
+    findOne: jest.fn(async (filter: { _id: string }) => owners.get(filter._id) ?? null),
+    deleteMany: jest.fn(async (filter: { _id: { $regex: string } }) => {
+      const pattern = new RegExp(filter._id.$regex);
+      for (const id of [...owners.keys()]) if (pattern.test(id)) owners.delete(id);
+      return { deletedCount: 0 };
     }),
   };
-  return client;
+
+  const db = {
+    command: jest.fn(async () => (setName ? { setName } : {})),
+    collection: () => ownersCollection,
+  };
+
+  return {
+    owners,
+    db: () => db,
+    startSession: jest.fn(() => ({
+      withTransaction: jest.fn(async (fn: () => Promise<unknown>) => {
+        if (!transactional) return fn();
+        staged = new Map<string, Owner>();
+        try {
+          const result = await fn();
+          for (const [id, owner] of staged) owners.set(id, owner);
+          return result;
+        } finally {
+          staged = null;
+        }
+      }),
+      endSession: async () => undefined,
+    })),
+    ownersCollection,
+  };
 }
 
 describe('checkTransactions (VEN-701)', () => {
@@ -53,7 +68,7 @@ describe('checkTransactions (VEN-701)', () => {
   it('fails fast on a standalone server, before writing anything', async () => {
     const client = fakeClient({ setName: '' });
     await expect(checkTransactions(client as any)).rejects.toThrow(/not running as a replica set/);
-    expect(client.$transaction).not.toHaveBeenCalled();
+    expect(client.startSession).not.toHaveBeenCalled();
   });
 
   it('detects a store that ignores rollbacks', async () => {

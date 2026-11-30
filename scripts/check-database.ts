@@ -1,12 +1,12 @@
-import { prisma } from '../src/database/prisma';
+import { connectDatabase, disconnectDatabase } from '../src/database/mongo';
 
 async function main(): Promise<void> {
   try {
-    await prisma.$connect();
-    await prisma.$runCommandRaw({ ping: 1 });
+    const db = await connectDatabase();
+    await db.command({ ping: 1 });
     console.log('MongoDB connection is ready');
   } finally {
-    await prisma.$disconnect();
+    await disconnectDatabase();
   }
 }
 

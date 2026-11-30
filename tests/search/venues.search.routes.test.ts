@@ -4,7 +4,7 @@ import app from '../../src/app';
 import { AUTH_CONFIG } from '../../src/auth/authConfig';
 import { haversineDistanceKm, roundDistanceKm } from '../../src/entities/Venue';
 import { VenueRepository, venueRepository } from '../../src/repositories/VenueRepository';
-import { createInMemoryMongoPrisma, toStoredVenueDoc, type StoredVenueDoc } from './helpers';
+import { createInMemoryMongoDb, toStoredVenueDoc, type StoredVenueDoc } from './helpers';
 
 const TEST_SECRET = 'integration-test-secret';
 process.env.JWT_SECRET = TEST_SECRET;
@@ -108,8 +108,8 @@ describe('C4-info & C5 Read and Search Routes (VEN-301..VEN-309)', () => {
       }),
     ];
 
-    const prismaMock = createInMemoryMongoPrisma(docs);
-    testRepo = new VenueRepository(prismaMock as any);
+    const mongoDb = createInMemoryMongoDb(docs);
+    testRepo = new VenueRepository(mongoDb as any);
 
     jest.spyOn(venueRepository, 'findPage').mockImplementation((args) => testRepo.findPage(args));
     jest.spyOn(venueRepository, 'search').mockImplementation((args) => testRepo.search(args));
@@ -186,7 +186,7 @@ describe('C4-info & C5 Read and Search Routes (VEN-301..VEN-309)', () => {
       expect(beforeList.body.data.map((v: { id: string }) => v.id)).not.toContain('venue-unmapped');
 
       // Save first map on venue-unmapped (latestMapVersion becomes 1)
-      const unmapped = docs.find((d) => d.id === 'venue-unmapped')!;
+      const unmapped = docs.find((d) => d._id === 'venue-unmapped')!;
       unmapped.latestMapVersion = 1;
 
       const afterList = await request(app).get('/venues').set('Authorization', ORGANIZER).expect(200);

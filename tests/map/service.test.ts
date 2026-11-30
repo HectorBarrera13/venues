@@ -2,7 +2,7 @@
  * VEN-203/VEN-204/VEN-205 service-level tests: check ordering, the versioned
  * transactional save with conflict retry, reads by version, and the immutable
  * repository surface. The stores are fakes; the dockerized replica-set run in CI
- * covers Prisma's `$transaction` itself (see VEN-203 acceptance).
+ * covers driver transactions themselves (see VEN-203 acceptance).
  */
 import MapVersion from '../../src/entities/MapVersion';
 import Venue from '../../src/entities/Venue';
@@ -167,7 +167,13 @@ describe('MapService.getMap — reads (VEN-204)', () => {
 });
 
 describe('MapVersionRepository — immutable by construction (VEN-205)', () => {
-  const methods = Object.getOwnPropertyNames(MapVersionRepository.prototype).filter((n) => n !== 'constructor');
+  // Only real methods count: private accessors (getters) are internal plumbing.
+  const methods = Object.getOwnPropertyNames(MapVersionRepository.prototype)
+    .filter((name) => name !== 'constructor')
+    .filter((name) => {
+      const descriptor = Object.getOwnPropertyDescriptor(MapVersionRepository.prototype, name);
+      return typeof descriptor?.value === 'function';
+    });
 
   it('exposes only the save and the reads', () => {
     expect(methods.sort()).toEqual(['findByVenueVersion', 'findLatest', 'saveNewVersion']);

@@ -1,9 +1,9 @@
 import app from './app';
-import { prisma } from './database/prisma';
+import { connectDatabase } from './database/mongo';
 
 const port = Number(process.env.PORT || 3000);
 
-prisma.$connect()
+connectDatabase()
   .then(() => {
     app.listen(port, () => console.log(`Server listening on port ${port}`));
   })

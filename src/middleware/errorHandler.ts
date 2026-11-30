@@ -10,7 +10,7 @@ export interface HttpError {
 
 /**
  * Maps any thrown value onto the HTTP status, message and extra body fields the client must observe.
- * `ApiError` carries its own status; errors raised by third-party code (Prisma,
+ * `ApiError` carries its own status; errors raised by third-party code (the
  * body parsers, ...) may expose `status` or `statusCode`, and anything unknown
  * degrades to 500 without leaking internals.
  */

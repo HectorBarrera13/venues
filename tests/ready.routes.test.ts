@@ -57,33 +57,33 @@ describe('ReadinessService', () => {
   let client;
 
   beforeEach(() => {
-    client = { $runCommandRaw: jest.fn().mockResolvedValue({ ok: 1 }) };
+    client = { command: jest.fn().mockResolvedValue({ ok: 1 }) };
   });
 
   it('should ping the venue store and report it as reachable', async () => {
     const service = new ReadinessService(client);
 
     await expect(service.checkVenueStore()).resolves.toBe(true);
-    expect(client.$runCommandRaw).toHaveBeenCalledWith({ ping: 1 });
+    expect(client.command).toHaveBeenCalledWith({ ping: 1 });
   });
 
   it('should report the venue store as unreachable when the ping throws', async () => {
     const service = new ReadinessService({
-      $runCommandRaw: jest.fn().mockRejectedValue(new Error('ECONNREFUSED')),
+      command: jest.fn().mockRejectedValue(new Error('ECONNREFUSED')),
     });
 
     await expect(service.checkVenueStore()).resolves.toBe(false);
   });
 
   it('should give up once the timeout elapses instead of waiting on a silent store', async () => {
-    const client = { $runCommandRaw: jest.fn(() => new Promise(() => {})) };
+    const client = { command: jest.fn(() => new Promise(() => {})) };
     const service = new ReadinessService(client, 10);
 
     await expect(service.checkVenueStore()).resolves.toBe(false);
   });
 
   it('should still report reachable when the ping beats the timeout', async () => {
-    const client = { $runCommandRaw: jest.fn().mockResolvedValue({ ok: 1 }) };
+    const client = { command: jest.fn().mockResolvedValue({ ok: 1 }) };
     const service = new ReadinessService(client, 1000);
 
     await expect(service.checkVenueStore()).resolves.toBe(true);

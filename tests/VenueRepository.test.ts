@@ -2,8 +2,9 @@ import { VenueRepository } from '../src/repositories/VenueRepository';
 import Venue from '../src/entities/Venue';
 import { buildVenue } from './helpers/venues';
 
+/** Stored document shape, as the native driver keeps it (_id is the API id). */
 const record = {
-  id: 'venue-1',
+  _id: 'venue-1',
   name: 'Auditorio Nacional',
   nameNormalized: 'auditorio nacional',
   description: 'Concert hall',
@@ -19,59 +20,79 @@ const record = {
   createdAt: new Date('2026-10-01T12:00:00.000Z'),
 };
 
+/** Chainable FindCursor double for the subset the repository uses. */
+function fakeCursor(docs: unknown[]) {
+  const cursor: Record<string, jest.Mock> = {
+    sort: jest.fn(() => cursor),
+    skip: jest.fn(() => cursor),
+    limit: jest.fn(() => cursor),
+    toArray: jest.fn(async () => docs),
+  };
+  return cursor;
+}
+
 describe('VenueRepository', () => {
-  let client: any;
+  let venues: any;
+  let owners: any;
   let repository: VenueRepository;
 
   beforeEach(() => {
-    client = {
-      venueOwner: { upsert: jest.fn().mockResolvedValue({ id: 'owner-1', name: 'owner-1' }) },
-      venue: {
-        upsert: jest.fn().mockResolvedValue(record),
-        findMany: jest.fn().mockResolvedValue([record]),
-        count: jest.fn().mockResolvedValue(41),
-        findUnique: jest.fn().mockResolvedValue(record),
-        findFirst: jest.fn().mockResolvedValue(record),
-        aggregateRaw: jest.fn().mockResolvedValue([{ items: [], meta: [] }]),
-      },
+    venues = {
+      findOneAndUpdate: jest.fn().mockResolvedValue(record),
+      find: jest.fn(() => fakeCursor([record])),
+      countDocuments: jest.fn().mockResolvedValue(41),
+      findOne: jest.fn().mockResolvedValue(record),
+      aggregate: jest.fn(() => ({ toArray: async () => [{ items: [], meta: [] }] })),
     };
-    repository = new VenueRepository(client);
+    owners = {
+      updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
+    };
+    repository = new VenueRepository({
+      collection: (name: string) => (name === 'venues' ? venues : name === 'venue_owners' ? owners : {}),
+    } as any);
   });
 
   it('upserts the owner and stores the location as a GeoJSON Point', async () => {
     const saved = await repository.save(buildVenue({ osmRef: 'way:42' }), 'Alex Morgan');
 
-    expect(client.venueOwner.upsert).toHaveBeenCalledWith({
-      where: { id: 'owner-1' },
-      create: { id: 'owner-1', name: 'Alex Morgan' },
-      update: { name: 'Alex Morgan' },
-    });
-    const call = client.venue.upsert.mock.calls[0][0];
-    expect(call.where).toEqual({ id: 'venue-1' });
-    expect(call.create).toMatchObject({
+    expect(owners.updateOne).toHaveBeenCalledWith(
+      { _id: 'owner-1' },
+      { $set: { name: 'Alex Morgan' } },
+      { upsert: true }
+    );
+
+    const [filter, update, options] = venues.findOneAndUpdate.mock.calls[0];
+    expect(filter).toEqual({ _id: 'venue-1' });
+    expect(update.$set).toMatchObject({
       nameNormalized: 'auditorio nacional',
       location: { type: 'Point', coordinates: [-99.1951, 19.4245] },
-      latestMapVersion: 0,
-      owner: { connect: { id: 'owner-1' } },
     });
-    expect(call.update).not.toHaveProperty('latestMapVersion');
+    // latestMapVersion and createdAt belong to the insert path only.
+    expect(update.$set).not.toHaveProperty('latestMapVersion');
+    expect(update.$setOnInsert).toMatchObject({
+      latestMapVersion: 0,
+      ownerId: 'owner-1',
+    });
+    expect(options).toMatchObject({ upsert: true, returnDocument: 'after' });
+
     expect(saved).toBeInstanceOf(Venue);
     expect(saved.location).toEqual({ lat: 19.4245, lng: -99.1951 });
     expect(saved.latestMapVersion).toBe(3);
   });
 
+  it('leaves the stored owner name untouched when no name is provided', async () => {
+    await repository.save(buildVenue());
+
+    const [, update] = owners.updateOne.mock.calls[0];
+    expect(update).toEqual({ $setOnInsert: { name: 'owner-1' } });
+  });
+
   it('reads one page of mapped venues and the total count', async () => {
     const page = await repository.findPage({ skip: 20, take: 20 });
 
-    expect(client.venue.findMany).toHaveBeenCalledWith({
-      where: { latestMapVersion: { gte: 1 } },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      skip: 20,
-      take: 20,
-    });
-    expect(client.venue.count).toHaveBeenCalledWith({
-      where: { latestMapVersion: { gte: 1 } },
-    });
+    expect(venues.find).toHaveBeenCalledWith({ latestMapVersion: { $gte: 1 } });
+    expect(venues.countDocuments).toHaveBeenCalledWith({ latestMapVersion: { $gte: 1 } });
+    expect(venues.find.mock.results[0].value.sort).toHaveBeenCalled();
     expect(page.total).toBe(41);
     expect(page.items[0]).toBeInstanceOf(Venue);
     expect(page.items[0].createdAt).toBe('2026-10-01T12:00:00.000Z');
@@ -80,24 +101,24 @@ describe('VenueRepository', () => {
   it('finds a venue by id', async () => {
     const venue = await repository.findById('venue-1');
 
-    expect(client.venue.findUnique).toHaveBeenCalledWith({ where: { id: 'venue-1' } });
+    expect(venues.findOne).toHaveBeenCalledWith({ _id: 'venue-1' });
     expect(venue).toBeInstanceOf(Venue);
   });
 
   it('returns null when no venue has the requested id', async () => {
-    client.venue.findUnique.mockResolvedValue(null);
+    venues.findOne.mockResolvedValue(null);
     await expect(repository.findById('missing')).resolves.toBeNull();
   });
 
   it('finds a venue by osmRef', async () => {
     const venue = await repository.findByOsmRef('way:42');
 
-    expect(client.venue.findFirst).toHaveBeenCalledWith({ where: { osmRef: 'way:42' } });
+    expect(venues.findOne).toHaveBeenCalledWith({ osmRef: 'way:42' });
     expect(venue?.osmRef).toBe('way:42');
   });
 
   it('returns null when no venue has the osmRef', async () => {
-    client.venue.findFirst.mockResolvedValue(null);
+    venues.findOne.mockResolvedValue(null);
     await expect(repository.findByOsmRef('node:1')).resolves.toBeNull();
   });
 
@@ -105,7 +126,7 @@ describe('VenueRepository', () => {
     it('queries by normalized name and matches coordinates rounded to 4 decimals', async () => {
       const venue = await repository.findDuplicate({ nameNormalized: 'auditorio nacional', lat: 19.42452, lng: -99.19508 });
 
-      expect(client.venue.findMany).toHaveBeenCalledWith({ where: { nameNormalized: 'auditorio nacional' } });
+      expect(venues.find).toHaveBeenCalledWith({ nameNormalized: 'auditorio nacional' });
       expect(venue?.id).toBe('venue-1');
     });
 

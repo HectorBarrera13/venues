@@ -1,5 +1,5 @@
-import { prisma } from '../src/database/prisma';
 import { checkTransactions } from '../src/database/transactionCheck';
+import { disconnectDatabase, getClient } from '../src/database/mongo';
 
 /**
  * `npm run db:verify-tx` — commits one transaction and rolls another back
@@ -7,13 +7,13 @@ import { checkTransactions } from '../src/database/transactionCheck';
  */
 async function main(): Promise<void> {
   try {
-    const result = await checkTransactions(prisma);
+    const result = await checkTransactions(getClient());
     console.log(`Replica set: ${result.replicaSet}`);
     console.log(`Commit:   ${result.committed ? 'ok' : 'FAILED'}`);
     console.log(`Rollback: ${result.rolledBack ? 'ok' : 'FAILED'}`);
     if (!result.committed || !result.rolledBack) process.exitCode = 1;
   } finally {
-    await prisma.$disconnect();
+    await disconnectDatabase();
   }
 }
 

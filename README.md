@@ -88,7 +88,7 @@ By default, the server listens on `http://localhost:3000`.
 
 ### Running with Docker
 
-This service uses Prisma ORM 6.19.3 for MongoDB. Prisma 7 does not support the MongoDB connector used here, and MongoDB must run as a **single-node replica set** (`rs0`) for Prisma relation writes and transactions. `compose.yaml` provides both services and initializes `rs0` automatically on first boot.
+This service talks to MongoDB through the **native `mongodb` driver 6.x** (no ORM, no client codegen, no schema-push step). MongoDB must run as a **single-node replica set** (`rs0`) because the seat-map save uses multi-document transactions. `compose.yaml` provides both services and initializes `rs0` automatically on first boot.
 
 1. Copy the environment template and set a signing secret:
 
@@ -109,10 +109,10 @@ This service uses Prisma ORM 6.19.3 for MongoDB. Prisma 7 does not support the M
 
    The `api` container bind-mounts the working directory and runs `tsx watch`, so editing files on the host reloads the server automatically.
 
-3. Create the collections and indexes once:
+3. Ensure the store indexes once (collections are created implicitly on first write):
 
    ```bash
-   npm run db:push:docker
+   npm run db:indexes:docker
    ```
 
 4. Follow the logs:
@@ -127,7 +127,7 @@ This service uses Prisma ORM 6.19.3 for MongoDB. Prisma 7 does not support the M
    npm run db:verify-tx:docker
    ```
 
-   The seat-map save (`POST /venues/{id}/map`) writes the new version and moves `latestMapVersion` in a single Prisma `$transaction`; MongoDB only supports that on a replica set, so this check must print `Commit: ok` and `Rollback: ok`.
+   The seat-map save (`POST /venues/{id}/map`) writes the new version and moves `latestMapVersion` in a single MongoDB transaction; MongoDB only supports that on a replica set, so this check must print `Commit: ok` and `Rollback: ok`.
 
 Common lifecycle commands:
 
@@ -140,32 +140,32 @@ Common lifecycle commands:
 
 Database data lives in the named Docker volume `venue-mongo-data`, so it survives restarts and `docker compose down`. Removing `.env` is not required; the container reads it through `env_file`.
 
-### MongoDB and Prisma without Docker
+### MongoDB without Docker
 
-The Prisma client and schema are usable against any MongoDB replica set, provided `DATABASE_URL` points at it:
+The service works against any MongoDB replica set, provided `DATABASE_URL` points at it:
 
 ```bash
-npm run db:generate
-npm run db:push
+npm run db:indexes
 npm run db:check
 ```
 
-The schema in `prisma/schema.prisma` defines `VenueOwner`, `Venue` and `MapVersion`:
+The store contract lives in the code, not in an ORM schema:
 
-- `Venue` has a real geographic identity: `address`, `city`, `country` (ISO alpha-2), `location` stored as a GeoJSON Point (WGS84, `[lng, lat]`), optional geocoder references (`externalId`, `externalSource`, `osmRef`), a search key `nameNormalized`, and `latestMapVersion` (`0` until a map is saved).
-- `MapVersion` is an immutable seat-map snapshot per version (`stage`, `zones`, `seats` as JSON, see [`docs/map-format.md`](docs/map-format.md)), unique on `venueId + version`.
-- `VenueOwner` holds the owner ID and name; authentication remains owned by the Auth service.
+- Collection shapes are declared in [`src/database/documents.ts`](src/database/documents.ts) (`venues`, `venue_owners`, `map_versions`; `_id` is the UUID string the API exposes).
+- `venues` has a real geographic identity: `address`, `city`, `country` (ISO alpha-2), `location` stored as a GeoJSON Point (WGS84, `[lng, lat]`), optional geocoder references (`externalId`, `externalSource`, `osmRef`), a search key `nameNormalized`, and `latestMapVersion` (`0` until a map is saved).
+- `map_versions` is an immutable seat-map snapshot per version (`stage`, `zones`, `seats` as JSON, see [`docs/map-format.md`](docs/map-format.md)), unique on `venueId + version`.
+- `venue_owners` holds the owner ID and name; authentication remains owned by the Auth service.
 
-`npm run db:push` runs `prisma db push` and then `npm run db:indexes`, which creates the two indexes the Prisma MongoDB connector cannot declare: a `2dsphere` index on `venues.location` and a unique **partial** index on `venues.osmRef` (only string values take part, so venues without an OpenStreetMap reference never collide). Both steps are idempotent.
+`npm run db:indexes` creates every index the service relies on — the `2dsphere` index on `venues.location`, the unique **partial** index on `venues.osmRef` (only string values take part, so venues without an OpenStreetMap reference never collide), the unique `venueId + version` index on `map_versions`, and the plain lookup indexes. The script is idempotent, so it doubles as the deploy-time provisioning job (e.g. a Kubernetes `Job`/`initContainer` running it before the API serves traffic).
 
-The venue routes now use `VenueRepository.ts`, which stores records through Prisma. `POST /venues` creates a venue and its owner record when needed (`409` on a duplicate `osmRef`); `GET /venues` reads persisted venues as `{ data, pagination }`; `GET /venues/{id}` reads one venue or answers `404`. Both `/api/venues` aliases use the same repository. Data remains in MongoDB after the API process restarts.
+The venue routes use `VenueRepository.ts`, which stores records through the native driver. `POST /venues` creates a venue and its owner record when needed (`409` on a duplicate `osmRef`); `GET /venues` reads persisted venues as `{ data, pagination }`; `GET /venues/{id}` reads one venue or answers `404`. Both `/api/venues` aliases use the same repository. Data remains in MongoDB after the API process restarts.
 
 ### Database addresses
 
 | Context | `DATABASE_URL` host | Notes |
 |---|---|---|
 | Inside the `api` container | `mongo:27017` | Service name on the compose network; set by `compose.yaml` |
-| On the host (Prisma CLI, editors) | `127.0.0.1:27017` | Published by the `mongo` service; comes from `.env` |
+| On the host (scripts, editors) | `127.0.0.1:27017` | Published by the `mongo` service; comes from `.env` |
 
 ---
 
@@ -176,7 +176,7 @@ The venue routes now use `VenueRepository.ts`, which stores records through Pris
 | `npm run docker:up` | `docker compose up -d --build` | Alias that builds and starts MongoDB plus the API with hot reload |
 | `npm run docker:down` | `docker compose down` | Stops and removes the containers |
 | `npm run docker:logs` | `docker compose logs -f api` | Streams API container logs |
-| `npm run db:push:docker` | `docker compose exec api npm run db:push` | Creates collections and indexes in the containerized MongoDB |
+| `npm run db:indexes:docker` | `docker compose exec api npm run db:indexes` | Creates the store indexes in the containerized MongoDB |
 | `npm run db:check:docker` | `docker compose exec api npm run db:check` | Pings MongoDB from inside the container |
 | `npm run db:verify-tx:docker` | `docker compose exec api npm run db:verify-tx` | Runs the transaction commit/rollback check inside the container |
 | `npm run dev` | `tsx watch src/server.ts` | Starts the server directly on the host (see Docker notes above) |
@@ -185,9 +185,7 @@ The venue routes now use `VenueRepository.ts`, which stores records through Pris
 | `npm run test:integration` | `jest --config jest.integration.config.cjs --runInBand` | Integration and e2e suites on a real MongoDB replica set (see below) |
 | `npm run lint` | `eslint .` | Runs static code analysis |
 | `npm run build` | `tsc -p tsconfig.json && tsc -p tsconfig.tests.json` | Compiles the service and checks TypeScript tests |
-| `npm run db:generate` | `prisma generate` | Generates the Prisma client from `prisma/schema.prisma` |
-| `npm run db:push` | `prisma db push && npm run db:indexes` | Syncs collections and Prisma indexes, then creates the raw MongoDB indexes |
-| `npm run db:indexes` | `tsx scripts/ensure-indexes.ts` | Creates the `2dsphere` (`location`) and partial unique (`osmRef`) indexes |
+| `npm run db:indexes` | `tsx scripts/ensure-indexes.ts` | Ensures every store index (2dsphere, partial unique `osmRef`, unique `venueId + version`, lookup indexes); idempotent |
 | `npm run db:check` | `tsx scripts/check-database.ts` | Pings MongoDB using `DATABASE_URL` from `.env` |
 | `npm run db:verify-tx` | `tsx scripts/verify-transaction.ts` | Commits one transaction and rolls another back; fails unless MongoDB is a working replica set |
 | `npm run openapi:generate` | `tsx scripts/generate-openapi.ts` | Generates `openapi.json` without starting the server |
@@ -195,12 +193,12 @@ The venue routes now use `VenueRepository.ts`, which stores records through Pris
 
 ### Integration tests
 
-`npm run test:integration` runs `tests/integration/**` against the real app, the real Prisma client and a MongoDB **replica set**:
+`npm run test:integration` runs `tests/integration/**` against the real app, the real MongoDB driver and a MongoDB **replica set**:
 
 - With `INTEGRATION_DATABASE_URL` set (CI, or your `docker compose` Mongo), it uses that database.
 - Without it, it boots a throw-away single-node replica set with `mongodb-memory-server` (the first run downloads a `mongod` binary), so no Docker is needed.
 
-In both cases the schema and raw indexes are applied with `npm run db:push` first. CI runs this suite in the `integration` job of `on_pr.yml` against `mongo:7.0` started with `--replSet rs0`, the same image as `compose.yaml`.
+In both cases the store indexes are ensured with `npm run db:indexes` first. CI runs this suite in the `integration` job of `on_pr.yml` against `mongo:7.0` started with `--replSet rs0`, the same image as `compose.yaml`.
 
 ---
 

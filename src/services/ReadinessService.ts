@@ -1,8 +1,8 @@
-import type { PrismaClient } from '@prisma/client';
-import { prisma } from '../database/prisma';
+import type { Db } from 'mongodb';
+import { getDb } from '../database/mongo';
 
-/** Minimal client surface the readiness probe needs from the venue store. */
-export type VenueStoreConnection = Pick<PrismaClient, '$runCommandRaw'>;
+/** Minimal store surface the readiness probe needs from the venue database. */
+export type VenueStoreConnection = Pick<Db, 'command'>;
 
 /**
  * Milliseconds the probe waits before declaring the venue store unreachable.
@@ -13,9 +13,13 @@ const DEFAULT_TIMEOUT_MS = 2000;
 
 export class ReadinessService {
   constructor(
-    private readonly client: VenueStoreConnection = prisma,
+    private readonly injected?: VenueStoreConnection,
     private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS
   ) {}
+
+  private get client(): VenueStoreConnection {
+    return this.injected ?? getDb();
+  }
 
   async checkVenueStore(): Promise<boolean> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -24,7 +28,7 @@ export class ReadinessService {
       const timeout = new Promise<false>((resolve) => {
         timer = setTimeout(() => resolve(false), this.timeoutMs);
       });
-      const ping = this.client.$runCommandRaw({ ping: 1 }).then(() => true);
+      const ping = Promise.resolve(this.client.command({ ping: 1 })).then(() => true);
 
       return await Promise.race([ping, timeout]);
     } catch {

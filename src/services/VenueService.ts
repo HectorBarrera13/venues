@@ -1,3 +1,4 @@
+import { MongoServerError } from 'mongodb';
 import type { AuthenticatedUser } from '../auth/AuthenticatedUser';
 import { AUTH_CONFIG, normalizeRole } from '../auth/authConfig';
 import Venue from '../entities/Venue';
@@ -9,9 +10,9 @@ import { VenueSearchService, type Paginated, type Pagination } from './VenueSear
 export type VenueUser = AuthenticatedUser;
 export type { Paginated, Pagination };
 
-/** Prisma reports a unique index violation (including raw MongoDB indexes) as P2002. */
+/** MongoDB reports a unique index violation (including partial indexes) as E11000. */
 function isUniqueViolation(error: unknown): boolean {
-  return Boolean(error && typeof error === 'object' && (error as { code?: unknown }).code === 'P2002');
+  return error instanceof MongoServerError && error.code === 11000;
 }
 
 export const DUPLICATE_VENUE_MESSAGE = 'venue already exists';
