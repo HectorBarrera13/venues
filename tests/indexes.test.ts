@@ -1,13 +1,23 @@
-import { MongoServerError } from 'mongodb';
+import { MongoServerError, type Document } from 'mongodb';
 import { ensureIndexes, MAP_VERSION_INDEXES, VENUE_INDEXES } from '../src/database/indexes';
 
-function fakeDb() {
-  const perCollection: Record<string, { createIndexes: jest.Mock; dropIndex: jest.Mock }> = {};
+function conflictWith(code: 85 | 86, message: string): MongoServerError {
+  const error = new MongoServerError({ message });
+  Object.assign(error, { code });
+  return error;
+}
+
+function fakeDb(existing: Record<string, Document[]> = {}) {
+  const perCollection: Record<
+    string,
+    { createIndexes: jest.Mock; dropIndex: jest.Mock; indexes: jest.Mock }
+  > = {};
   const collection = (name: string) => {
     if (!perCollection[name]) {
       perCollection[name] = {
         createIndexes: jest.fn().mockResolvedValue([]),
         dropIndex: jest.fn().mockResolvedValue({ ok: 1 }),
+        indexes: jest.fn().mockResolvedValue(existing[name] ?? [{ name: '_id_', key: { _id: 1 } }]),
       };
     }
     return perCollection[name];
@@ -54,21 +64,48 @@ describe('ensureIndexes', () => {
     ]);
   });
 
-  it('replaces a stale index definition on conflict (code 85), staying idempotent', async () => {
-    const conflict = new MongoServerError({ message: 'index already exists with a different name or spec' });
-    Object.assign(conflict, { code: 85 });
-
-    const { db, collection } = fakeDb();
+  it('drops the legacy index that holds the same spec under another name (code 85)', async () => {
+    // What a `prisma db push` store looks like: `venues_country_city_idx`
+    // carries the contract spec, so creating `country_city` is rejected.
+    // Dropping the contract name instead of the legacy one (as an earlier
+    // version did) makes the retry fail again and crash-loops the boot.
+    const conflict = conflictWith(85, 'Index already exists with a different name: venues_country_city_idx');
+    const { db, collection } = fakeDb({
+      venues: [
+        { name: '_id_', key: { _id: 1 } },
+        { name: 'venues_country_city_idx', key: { country: 1, city: 1 } },
+      ],
+    });
     const venues = collection('venues');
     venues.createIndexes
-      .mockRejectedValueOnce(conflict) // batch attempt hits a legacy name collision
-      .mockRejectedValueOnce(conflict) // first single retry also conflicts
+      .mockRejectedValueOnce(conflict) // batch attempt collides with the legacy store
+      .mockRejectedValueOnce(conflict) // first single retry for country_city
+      .mockResolvedValue([]); // every later create succeeds
+
+    await ensureIndexes(db);
+
+    expect(venues.dropIndex).toHaveBeenCalledWith('venues_country_city_idx');
+    expect(venues.dropIndex).not.toHaveBeenCalledWith('country_city');
+    // Batch attempt + one per index + one retry after the drop.
+    expect(venues.createIndexes).toHaveBeenCalledTimes(VENUE_INDEXES.length + 2);
+  });
+
+  it('replaces the contract index when its name exists with a stale spec (code 86)', async () => {
+    const conflict = conflictWith(86, 'An index with name country_city has already been created with different options.');
+    const { db, collection } = fakeDb({
+      venues: [
+        { name: '_id_', key: { _id: 1 } },
+        { name: 'country_city', key: { city: 1, country: 1 }, unique: true },
+      ],
+    });
+    const venues = collection('venues');
+    venues.createIndexes
+      .mockRejectedValueOnce(conflict) // batch attempt
+      .mockRejectedValueOnce(conflict) // first single retry for country_city
       .mockResolvedValue([]);
 
     await ensureIndexes(db);
 
     expect(venues.dropIndex).toHaveBeenCalledWith('country_city');
-    // Batch attempt + one per index + one retry after the drop.
-    expect(venues.createIndexes).toHaveBeenCalledTimes(VENUE_INDEXES.length + 2);
   });
 });
