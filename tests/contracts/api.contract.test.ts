@@ -204,7 +204,9 @@ describe('Backend <-> OpenAPI contract (VEN-702)', () => {
     });
 
     it('404 Not Found matches Error schema', async () => {
+      // ADR-002: getMap answers from the version log, so "no map" is an empty log.
       jest.spyOn(venueRepository, 'findById').mockResolvedValue(buildVenue({ latestMapVersion: 0 }));
+      jest.spyOn(mapVersionRepository, 'findLatest').mockResolvedValue(null);
       const res = await request(app).get('/venues/venue-1/map').set('Authorization', ORGANIZER).expect(404);
       expectToMatchContract(res);
     });

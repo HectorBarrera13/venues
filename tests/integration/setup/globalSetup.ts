@@ -1,4 +1,4 @@
-import { MongoMemoryReplSet } from 'mongodb-memory-server';
+import { MongoMemoryServer } from 'mongodb-memory-server';
 import { connectDatabase, disconnectDatabase } from '../../../src/database/mongo';
 import { ensureIndexes } from '../../../src/database/indexes';
 
@@ -6,8 +6,8 @@ import { ensureIndexes } from '../../../src/database/indexes';
  * Global setup of `npm run test:integration` (VEN-701/VEN-704).
  *
  * - When INTEGRATION_DATABASE_URL is set (CI, or `npm run docker:up`), the
- *   suite runs against that replica set — the same mongo:7.0 rs0 as compose.
- * - Otherwise it boots a throw-away single-node replica set in memory, so the
+ *   suite runs against that instance — the same standalone mongo:7.0 as compose.
+ * - Otherwise it boots a throw-away standalone mongod in memory, so the
  *   suite also runs on machines without Docker.
  *
  * With the native driver there is no schema to push: collections appear on
@@ -23,12 +23,14 @@ export default async function globalSetup(): Promise<void> {
   let url = process.env.INTEGRATION_DATABASE_URL;
 
   if (!url) {
-    const replSet = await MongoMemoryReplSet.create({
+    // ADR-002: the store is a single standalone instance — no replica set,
+    // no transactions, nothing to initiate.
+    const mongod = await MongoMemoryServer.create({
       binary: { version: MONGO_VERSION },
-      replSet: { count: 1, name: 'rs0', storageEngine: 'wiredTiger' },
+      instance: { dbName: DATABASE },
     });
-    (globalThis as { __VENUES_MONGO__?: MongoMemoryReplSet }).__VENUES_MONGO__ = replSet;
-    url = replSet.getUri(DATABASE);
+    (globalThis as { __VENUES_MONGO__?: MongoMemoryServer }).__VENUES_MONGO__ = mongod;
+    url = mongod.getUri(DATABASE);
   }
 
   // Inherited by the test process: src/database/mongo.ts reads DATABASE_URL

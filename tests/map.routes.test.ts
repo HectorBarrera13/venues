@@ -152,7 +152,9 @@ describe.each(['/venues', '/api/venues'])('seat map endpoints under %s', (base) 
     });
 
     it('answers 404 for a venue without map, not 200 with null', async () => {
+      // ADR-002: the log is the authority — no map means no snapshot in it.
       jest.spyOn(venueRepository, 'findById').mockResolvedValue(mappedVenue(0));
+      jest.spyOn(mapVersionRepository, 'findLatest').mockResolvedValue(null);
       const response = await request(app).get(url).set('Authorization', OWNER).expect(404);
       expect(response.body.error).toMatch(/no map yet/i);
     });
