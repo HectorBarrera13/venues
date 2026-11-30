@@ -1,6 +1,6 @@
 /**
  * Integration and end-to-end suites (VEN-701, VEN-704): real Express app +
- * real Prisma client + a MongoDB replica set. Run with `npm run test:integration`.
+ * real native MongoDB driver + a MongoDB replica set. Run with `npm run test:integration`.
  * See tests/integration/setup/globalSetup.ts for how the database is provided.
  */
 const base = require('./jest.config.cjs');
