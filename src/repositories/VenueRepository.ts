@@ -1,5 +1,6 @@
-import { Prisma, PrismaClient, type Venue as PrismaVenue } from '@prisma/client';
-import { prisma } from '../database/prisma';
+import type { Collection, Db, Document } from 'mongodb';
+import { COLLECTIONS, getDb } from '../database/mongo';
+import type { VenueDocument, VenueOwnerDocument } from '../database/documents';
 import Venue, { fromGeoPoint, normalizeVenueName, roundDistanceKm } from '../entities/Venue';
 import type { VenueSearchFilters } from '../validation/venueInput';
 
@@ -212,9 +213,9 @@ function rawToSearchHit(raw: Record<string, unknown>): VenueSearchHit {
   return { venue };
 }
 
-function toDomain(record: PrismaVenue): Venue {
+function toDomain(record: VenueDocument): Venue {
   return new Venue({
-    id: record.id,
+    id: record._id,
     name: record.name,
     description: record.description,
     address: record.address,
@@ -245,53 +246,72 @@ function editableFields(venue: Venue) {
   };
 }
 
+/**
+ * MongoDB-backed venue store (native driver). The constructor takes a `Db` so
+ * tests can inject an in-memory fake; production uses the shared client.
+ */
 export class VenueRepository implements VenueStore {
-  constructor(private readonly client: PrismaClient = prisma) {}
+  private injected?: Db;
+
+  constructor(db?: Db) {
+    this.injected = db;
+  }
+
+  private get db(): Db {
+    return this.injected ?? getDb();
+  }
+
+  private get venues(): Collection<VenueDocument> {
+    return this.db.collection<VenueDocument>(COLLECTIONS.venues);
+  }
+
+  private get owners(): Collection<VenueOwnerDocument> {
+    return this.db.collection<VenueOwnerDocument>(COLLECTIONS.venueOwners);
+  }
 
   async save(venue: Venue, ownerName?: string): Promise<Venue> {
-    await this.client.venueOwner.upsert({
-      where: { id: venue.ownerId },
-      create: { id: venue.ownerId, name: ownerName || venue.ownerId },
-      update: ownerName ? { name: ownerName } : {},
-    });
+    // $set and $setOnInsert must not share paths (MongoDB error 40), and _id
+    // comes from the query clause of the upsert. On insert MongoDB applies
+    // both operators, which reproduces the previous create/update semantics.
+    await this.owners.updateOne(
+      { _id: venue.ownerId },
+      ownerName
+        ? { $set: { name: ownerName } }
+        : { $setOnInsert: { name: venue.ownerId } },
+      { upsert: true }
+    );
 
     // latestMapVersion is owned by the map-version write path, never by venue edits.
-    const record = await this.client.venue.upsert({
-      where: { id: venue.id },
-      create: {
-        id: venue.id,
-        ...editableFields(venue),
-        latestMapVersion: venue.latestMapVersion,
-        createdAt: new Date(venue.createdAt),
-        owner: { connect: { id: venue.ownerId } },
+    const updated = await this.venues.findOneAndUpdate(
+      { _id: venue.id },
+      {
+        $set: { ...editableFields(venue) },
+        $setOnInsert: {
+          latestMapVersion: venue.latestMapVersion,
+          createdAt: new Date(venue.createdAt),
+          ownerId: venue.ownerId,
+        },
       },
-      update: editableFields(venue),
-    });
+      { upsert: true, returnDocument: 'after' }
+    );
 
-    return toDomain(record);
+    return toDomain(updated as VenueDocument);
   }
 
   async findPage({ skip, take }: PageRequest): Promise<VenuePage> {
-    const where = { latestMapVersion: { gte: 1 } };
+    const filter: Document = { latestMapVersion: { $gte: 1 } };
     const [records, total] = await Promise.all([
-      this.client.venue.findMany({
-        where,
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        skip,
-        take,
-      }),
-      this.client.venue.count({ where }),
+      this.venues.find(filter).sort({ createdAt: 1, _id: 1 }).skip(skip).limit(take).toArray(),
+      this.venues.countDocuments(filter),
     ]);
     return { items: records.map(toDomain), total };
   }
 
   async search(request: VenueSearchRequest): Promise<VenueSearchPage> {
     const pipeline = buildSearchPipeline(request);
-    const rawResult = await this.client.venue.aggregateRaw({
-      pipeline: pipeline as Prisma.InputJsonValue[],
-    });
+    const rawResult = await this.venues.aggregate(pipeline).toArray();
 
-    const first = (Array.isArray(rawResult) ? rawResult[0] : rawResult) as
+    const first = rawResult[0] as
       | { items?: Record<string, unknown>[]; meta?: Array<{ total?: unknown }> }
       | undefined;
     const rawItems = Array.isArray(first?.items) ? first.items : [];
@@ -304,18 +324,18 @@ export class VenueRepository implements VenueStore {
   }
 
   async findById(id: string): Promise<Venue | null> {
-    const record = await this.client.venue.findUnique({ where: { id } });
+    const record = await this.venues.findOne({ _id: id });
     return record ? toDomain(record) : null;
   }
 
   async findByOsmRef(osmRef: string): Promise<Venue | null> {
-    const record = await this.client.venue.findFirst({ where: { osmRef } });
+    const record = await this.venues.findOne({ osmRef });
     return record ? toDomain(record) : null;
   }
 
   /** Venue with the same normalized name whose coordinates match after rounding to 4 decimals. */
   async findDuplicate({ nameNormalized, lat, lng }: VenueIdentity): Promise<Venue | null> {
-    const records = await this.client.venue.findMany({ where: { nameNormalized } });
+    const records = await this.venues.find({ nameNormalized }).toArray();
     const [targetLat, targetLng] = [roundCoordinate(lat), roundCoordinate(lng)];
     const match = records.find((record) => {
       const location = fromGeoPoint(record.location);

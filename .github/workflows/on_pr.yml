@@ -86,8 +86,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Push schema and indexes
-        run: npm run db:push
+      - name: Ensure store indexes
+        run: npm run db:indexes
 
       - name: Check database connection
         run: npm run db:check

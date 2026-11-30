@@ -8,9 +8,8 @@ RUN apk add --no-cache openssl libc6-compat
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-COPY prisma ./prisma
 
-RUN npm ci && npm run db:generate
+RUN npm ci
 
 # ---------- dev ----------
 # Hot-reload target used by compose.yaml: source is bind-mounted at /app.
@@ -23,21 +22,19 @@ ENV NODE_ENV=development
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json package-lock.json ./
-COPY prisma ./prisma
 
 EXPOSE 3000
 CMD ["npm", "run", "dev"]
 
 # ---------- build ----------
-# Full deps + Prisma client + TS compilation. Never shipped.
+# Full deps + TS compilation. Never shipped.
 FROM node:22.14.0-alpine AS build
 
 RUN apk add --no-cache openssl libc6-compat
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-COPY prisma ./prisma
-RUN npm ci && npm run db:generate
+RUN npm ci
 
 COPY tsconfig.json tsconfig.tests.json ./
 COPY src ./src
@@ -54,13 +51,10 @@ WORKDIR /app
 ENV NODE_ENV=production
 
 COPY package.json package-lock.json ./
-COPY prisma ./prisma
 # --ignore-scripts: the "prepare" (husky) hook needs a dev dependency that
-# --omit=dev excludes; the Prisma client is copied from the build stage instead.
+# --omit=dev excludes; the app has no other install-time codegen anymore.
 RUN npm ci --omit=dev --ignore-scripts
 
-# Generated Prisma client + query engine: not produced by npm ci, copied from build.
-COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=build /app/dist ./dist
 
 USER node
