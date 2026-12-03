@@ -169,6 +169,16 @@ The service writes one structured JSON log object per line to `stdout` (collecte
 - `OTEL_EXPORTER_OTLP_ENDPOINT`: Base OTLP/HTTP endpoint (e.g. `http://observability.alloy:4318`). When unset (local dev, CI, Jest), no OTLP exporters are created and the service boots with zero collector dependency.
 - W3C `traceparent`/`baggage` propagation is enabled across HTTP requests, MongoDB commands (sanitised), response headers (`traceresponse`, `X-Trace-Id`), and log correlation (`trace_id`, `span_id`).
 
+#### Service & Runtime Metrics (Prometheus via Alloy OTLP)
+
+When `OTEL_EXPORTER_OTLP_ENDPOINT` is configured, metrics are pushed every 15 s via OTLP/HTTP to Alloy (`otelcol.exporter.prometheus`), which maps OTel dots/units to Prometheus naming:
+
+- `http_server_request_duration_seconds_bucket`, `_count`, `_sum` — HTTP latency histogram (`5 ms … 10 s`, exemplars linked to Tempo) with labels `service_name`, `http_request_method`, `http_route` (template only, never raw IDs), `http_response_status_code`.
+- `http_server_active_requests` — In-flight HTTP requests (`http_request_method`).
+- `db_client_operation_duration_seconds_{bucket,count,sum}` & `db_client_connection_count` — MongoDB command duration (`db_operation_name`, `db_collection_name`, `status`) and checked-out connections.
+- Node.js runtime metrics (`nodejs_eventloop_delay_*`, heap/RSS memory, GC) from `@opentelemetry/instrumentation-runtime-node`.
+- A ready-to-import Grafana dashboard lives at [`docs/observability/venue-service-dashboard.json`](docs/observability/venue-service-dashboard.json).
+
 ---
 
 ## Available Scripts

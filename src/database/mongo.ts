@@ -1,6 +1,7 @@
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { Db, MongoClient } from 'mongodb';
+import { attachMongoMetrics } from '../observability/mongoMetrics';
 
 dotenv.config({
   path: path.resolve(process.cwd(), process.env.NODE_ENV === 'test' ? '.env.test' : '.env'),
@@ -25,7 +26,8 @@ export function getClient(): MongoClient {
     if (!url) {
       throw new Error('DATABASE_URL is not set — copy .env.example to .env (a single standalone mongodb:// instance is enough, see ADR-002)');
     }
-    instance = new MongoClient(url);
+    instance = new MongoClient(url, { monitorCommands: true });
+    attachMongoMetrics(instance);
   }
   return instance;
 }
