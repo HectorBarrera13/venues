@@ -1,3 +1,4 @@
+import { SpanStatusCode, trace } from '@opentelemetry/api';
 import type { ErrorRequestHandler } from 'express';
 import type { Logger } from 'pino';
 import { VenueValidationError } from '../entities/Venue';
@@ -57,10 +58,16 @@ export function createErrorHandler(targetLogger: Logger = logger): ErrorRequestH
     };
 
     if (status >= 500) {
+      const err = error instanceof Error ? error : new Error(message);
+      const activeSpan = trace.getActiveSpan();
+      if (activeSpan) {
+        activeSpan.recordException(err);
+        activeSpan.setStatus({ code: SpanStatusCode.ERROR, message });
+      }
       targetLogger.error(
         {
           ...context,
-          err: error instanceof Error ? error : new Error(message),
+          err,
         },
         message
       );

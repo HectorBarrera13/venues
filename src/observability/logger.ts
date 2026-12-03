@@ -1,3 +1,4 @@
+import { context, isSpanContextValid, trace } from '@opentelemetry/api';
 import type { Request, RequestHandler, Response } from 'express';
 import pino, { type DestinationStream, type Logger } from 'pino';
 import pinoHttp from 'pino-http';
@@ -34,10 +35,26 @@ export function resolveLogLevel(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /**
+ * Injects active OpenTelemetry `trace_id` and `span_id` into log lines so
+ * Grafana Tempo → Loki trace-to-logs queries correlate seamlessly.
+ */
+export function traceLogMixin(): Record<string, unknown> {
+  const spanContext = trace.getSpanContext(context.active());
+  if (!spanContext || !isSpanContextValid(spanContext)) {
+    return {};
+  }
+  return {
+    trace_id: spanContext.traceId,
+    span_id: spanContext.spanId,
+  };
+}
+
+/**
  * Builds a structured JSON logger writing one object per line to stdout (or a
  * provided destination stream in tests).
  */
 export function createLogger(options: CreateLoggerOptions = {}): Logger {
+  const mixin = options.mixin ?? traceLogMixin;
   const config: pino.LoggerOptions = {
     level: options.level ?? resolveLogLevel(),
     base: {
@@ -52,11 +69,8 @@ export function createLogger(options: CreateLoggerOptions = {}): Logger {
       paths: LOG_REDACT_PATHS,
       censor: '[REDACTED]',
     },
+    mixin,
   };
-
-  if (options.mixin) {
-    config.mixin = options.mixin;
-  }
 
   return options.destination ? pino(config, options.destination) : pino(config);
 }

@@ -1,3 +1,4 @@
+import './instrumentation';
 import app from './app';
 import { connectDatabase } from './database/mongo';
 import { ensureIndexes } from './database/indexes';

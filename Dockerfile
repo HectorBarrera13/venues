@@ -60,4 +60,4 @@ COPY --from=build /app/dist ./dist
 USER node
 
 EXPOSE 3000
-CMD ["node", "dist/src/server.js"]
+CMD ["node", "--import", "./dist/src/instrumentation.js", "dist/src/server.js"]
