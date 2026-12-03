@@ -2,6 +2,7 @@ import app from './app';
 import { connectDatabase } from './database/mongo';
 import { ensureIndexes } from './database/indexes';
 import { reconcileMapPointers } from './database/reconcile';
+import { logger } from './observability/logger';
 
 const port = Number(process.env.PORT || 3000);
 
@@ -14,12 +15,14 @@ connectDatabase()
   .then(async (db) => {
     await ensureIndexes(db);
     const reconciled = await reconcileMapPointers(db);
-    if (reconciled > 0) console.log(`Reconciled ${reconciled} stale venue map pointer(s)`);
+    if (reconciled > 0) {
+      logger.info({ reconciled }, 'Reconciled stale venue map pointer(s)');
+    }
   })
   .then(() => {
-    app.listen(port, () => console.log(`Server listening on port ${port}`));
+    app.listen(port, () => logger.info({ port }, 'Server listening'));
   })
   .catch((error: unknown) => {
-    console.error('MongoDB boot failed (connection, index provisioning or reconcile):', error);
+    logger.error({ err: error }, 'MongoDB boot failed (connection, index provisioning or reconcile)');
     process.exitCode = 1;
   });

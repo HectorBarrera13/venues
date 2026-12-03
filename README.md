@@ -158,6 +158,14 @@ The venue routes use `VenueRepository.ts`, which stores records through the nati
 | Inside the `api` container | `mongo:27017` | Service name on the compose network; set by `compose.yaml` |
 | On the host (scripts, editors) | `127.0.0.1:27017` | Published by the `mongo` service; comes from `.env` |
 
+### Logging & Environment Variables
+
+The service writes one structured JSON log object per line to `stdout` (collected by Alloy and shipped to Loki in the platform stack).
+
+- `LOG_LEVEL`: Controls pino verbosity (`fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`). Defaults to `info` at runtime and `silent` during Jest runs.
+- `authorization` and `cookie` headers are automatically redacted as `[REDACTED]`, and request bodies are never logged.
+- Unauthenticated probes (`/health`, `/ready`, `/venues/health`, `/venues/ready`) log at `debug` level so they do not flood Loki at `info`.
+
 ---
 
 ## Available Scripts

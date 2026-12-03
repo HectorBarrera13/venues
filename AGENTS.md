@@ -125,7 +125,13 @@ Examples:
 
 ---
 
-## 5. Summary Checklist for Every Task
+## 5. Observability Conventions
+
+- **Structured Logging (`src/observability/logger.ts`)**: Uses `pino` + `pino-http` writing single-line JSON to `stdout`. Controlled via `LOG_LEVEL` (default `info`; `silent` in Jest). Never log `authorization`, `cookie`, or request bodies. Probe routes (`/health`, `/ready`, `/venues/health`, `/venues/ready`) log at `debug` only.
+
+---
+
+## 6. Summary Checklist for Every Task
 
 Before starting and upon concluding any task:
 
