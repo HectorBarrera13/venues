@@ -1,8 +1,9 @@
 import { MongoServerError } from 'mongodb';
 import type { AuthenticatedUser } from '../auth/AuthenticatedUser';
 import { AUTH_CONFIG, normalizeRole } from '../auth/authConfig';
-import Venue from '../entities/Venue';
+import Venue, { VenueValidationError } from '../entities/Venue';
 import ApiError from '../errors/ApiError';
+import { recordVenueRegistered } from '../observability/venueMetrics';
 import { venueRepository, type VenueStore } from '../repositories/VenueRepository';
 import { parseCreateVenue } from '../validation/venueInput';
 import { VenueSearchService, type Paginated, type Pagination } from './VenueSearchService';
@@ -46,28 +47,46 @@ export class VenueService {
   }
 
   async registerVenue(body: unknown, currentUser?: VenueUser): Promise<Venue> {
-    const command = parseCreateVenue(body);
-    if (!currentUser?.userId || normalizeRole(currentUser.role) !== AUTH_CONFIG.roles.VENUE_OWNER) {
-      throw ApiError.forbidden();
-    }
+    let command: ReturnType<typeof parseCreateVenue>;
+    let venue: Venue;
+    try {
+      command = parseCreateVenue(body);
+      if (!currentUser?.userId || normalizeRole(currentUser.role) !== AUTH_CONFIG.roles.VENUE_OWNER) {
+        recordVenueRegistered('forbidden');
+        throw ApiError.forbidden();
+      }
 
-    const venue = new Venue({ ...command, ownerId: currentUser.userId });
+      venue = new Venue({ ...command, ownerId: currentUser.userId });
+    } catch (error) {
+      if (error instanceof VenueValidationError || (error instanceof ApiError && error.status === 400)) {
+        recordVenueRegistered('validation_error');
+      }
+      throw error;
+    }
 
     // With an osmRef, it alone identifies the place; without it, fall back to name + rounded coordinates.
     // Only the osmRef path is race-safe (unique index); the fallback is a best-effort check.
     const existing = command.osmRef
       ? await this.repository.findByOsmRef(command.osmRef)
       : await this.repository.findDuplicate({ nameNormalized: venue.nameNormalized, ...venue.location });
-    if (existing) throw duplicateVenue(existing);
+    if (existing) {
+      recordVenueRegistered('conflict');
+      throw duplicateVenue(existing);
+    }
 
     try {
-      return await this.repository.save(venue, currentUser.name);
+      const saved = await this.repository.save(venue, currentUser.name);
+      recordVenueRegistered('created');
+      return saved;
     } catch (error) {
       // Another request registered the same osmRef between the check and the insert.
       const winner = command.osmRef && isUniqueViolation(error)
         ? await this.repository.findByOsmRef(command.osmRef)
         : null;
-      if (winner) throw duplicateVenue(winner);
+      if (winner) {
+        recordVenueRegistered('conflict');
+        throw duplicateVenue(winner);
+      }
       throw error;
     }
   }

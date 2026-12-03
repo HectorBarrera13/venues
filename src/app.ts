@@ -4,6 +4,7 @@ import errorHandler from './middleware/errorHandler';
 import notFound from './middleware/notFound';
 import traceContextMiddleware from './middleware/traceContext';
 import { MAP_BODY_LIMIT } from './maps/mapFormat';
+import httpMetricsMiddleware from './observability/httpMetrics';
 import { createHttpLogger } from './observability/logger';
 import healthRoutes from './routes/healthRoutes';
 import mapRoutes from './routes/mapRoutes';
@@ -14,6 +15,7 @@ const app = express();
 
 app.use(cors);
 app.use(traceContextMiddleware);
+app.use(httpMetricsMiddleware);
 app.use(createHttpLogger());
 // Seat maps can hold up to MAP_LIMITS.maxSeats seats, far above the default 100 kB body limit.
 app.use(['/venues/:id/map', '/api/venues/:id/map'], express.json({ limit: MAP_BODY_LIMIT }));

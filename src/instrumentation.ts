@@ -4,13 +4,17 @@ import {
   W3CBaggagePropagator,
   W3CTraceContextPropagator,
 } from '@opentelemetry/core';
+import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { ExpressInstrumentation } from '@opentelemetry/instrumentation-express';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { MongoDBInstrumentation } from '@opentelemetry/instrumentation-mongodb';
+import { RuntimeNodeInstrumentation } from '@opentelemetry/instrumentation-runtime-node';
 import { defaultResource, resourceFromAttributes } from '@opentelemetry/resources';
+import { AggregationType, InstrumentType, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
+import { HTTP_DURATION_BUCKETS } from './observability/httpMetrics';
 
 let sdk: NodeSDK | undefined;
 let initialized = false;
@@ -66,12 +70,33 @@ export function initTelemetry(): NodeSDK | undefined {
       traceExporter: new OTLPTraceExporter({
         url: `${endpoint}/v1/traces`,
       }),
+      metricReaders: [
+        new PeriodicExportingMetricReader({
+          exporter: new OTLPMetricExporter({
+            url: `${endpoint}/v1/metrics`,
+          }),
+          exportIntervalMillis: 15_000,
+        }),
+      ],
+      views: [
+        {
+          instrumentName: 'http.server.request.duration',
+          instrumentType: InstrumentType.HISTOGRAM,
+          aggregation: {
+            type: AggregationType.EXPLICIT_BUCKET_HISTOGRAM,
+            options: {
+              boundaries: HTTP_DURATION_BUCKETS,
+            },
+          },
+        },
+      ],
       instrumentations: [
         new HttpInstrumentation(),
         new ExpressInstrumentation(),
         new MongoDBInstrumentation({
           enhancedDatabaseReporting: false,
         }),
+        new RuntimeNodeInstrumentation(),
       ],
     });
 

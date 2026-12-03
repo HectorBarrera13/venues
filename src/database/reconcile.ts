@@ -1,4 +1,5 @@
 import type { Db } from 'mongodb';
+import { recordMapPointersReconciled } from '../observability/venueMetrics';
 import { COLLECTIONS } from './mongo';
 import type { MapVersionDocument, VenueDocument } from './documents';
 
@@ -40,5 +41,6 @@ export async function reconcileMapPointers(db: Db): Promise<number> {
       },
     }))
   );
+  recordMapPointersReconciled(result.modifiedCount);
   return result.modifiedCount;
 }
