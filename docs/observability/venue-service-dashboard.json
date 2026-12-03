@@ -164,6 +164,131 @@
       ],
       "title": "MongoDB Operation p95 Duration",
       "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 25 },
+      "id": 20,
+      "title": "Venues",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": { "unit": "short" },
+        "overrides": []
+      },
+      "gridPos": { "h": 7, "w": 6, "x": 0, "y": 26 },
+      "id": 21,
+      "targets": [
+        {
+          "expr": "venues_total{service_name=\"venue-service\"}",
+          "legendFormat": "Venues Total",
+          "refId": "A"
+        }
+      ],
+      "title": "Venues Total",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": { "unit": "short" },
+        "overrides": []
+      },
+      "gridPos": { "h": 7, "w": 9, "x": 6, "y": 26 },
+      "id": 22,
+      "targets": [
+        {
+          "expr": "sum by (result) (increase(venues_registered_total{service_name=\"venue-service\"}[1h]))",
+          "legendFormat": "{{result}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Registrations per Hour",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": { "unit": "reqps" },
+        "overrides": []
+      },
+      "gridPos": { "h": 7, "w": 9, "x": 15, "y": 26 },
+      "id": 23,
+      "targets": [
+        {
+          "expr": "sum by (result) (rate(venues_map_versions_saved_total{service_name=\"venue-service\"}[5m]))",
+          "legendFormat": "{{result}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Map Saves by Result",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": { "unit": "short" },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 33 },
+      "id": 24,
+      "targets": [
+        {
+          "expr": "topk(6, sum by (code) (increase(venues_map_validation_errors_total{service_name=\"venue-service\"}[1h])))",
+          "legendFormat": "{{code}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Top Map Validation Error Codes",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": { "unit": "short" },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 33 },
+      "id": 25,
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(venues_map_seats_bucket{service_name=\"venue-service\"}[15m])))",
+          "legendFormat": "p50 seats",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(venues_map_seats_bucket{service_name=\"venue-service\"}[15m])))",
+          "legendFormat": "p95 seats",
+          "refId": "B"
+        }
+      ],
+      "title": "Seats-per-Map Distribution",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": { "unit": "reqps" },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 33 },
+      "id": 26,
+      "targets": [
+        {
+          "expr": "sum by (kind) (rate(venues_search_requests_total{service_name=\"venue-service\"}[5m]))",
+          "legendFormat": "{{kind}}",
+          "refId": "A"
+        },
+        {
+          "expr": "100 * sum(rate(venues_search_results_bucket{service_name=\"venue-service\",le=\"0\"}[5m])) / clamp_min(sum(rate(venues_search_results_count{service_name=\"venue-service\"}[5m])), 1e-9)",
+          "legendFormat": "empty search %",
+          "refId": "B"
+        }
+      ],
+      "title": "Search Volume by Kind & Empty-Result Share (%)",
+      "type": "timeseries"
     }
   ],
   "refresh": "30s",
