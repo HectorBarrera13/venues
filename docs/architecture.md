@@ -47,8 +47,7 @@ HTTP request
 ```
 
 - **Routing (`src/routes/`)**:
-  Maps paths and HTTP methods to handlers and attaches the middleware chain. `venueRoutes` mounts the same
-  router on both `/venues` and `/api/venues`, so either prefix reaches the same handlers.
+  Maps paths and HTTP methods to handlers and attaches the middleware chain. `/venues` is the canonical prefix owned on the shared platform gateway (including `/venues/health` and `/venues/ready`, mounted before `venueRoutes` so `GET /venues/:id` never intercepts them). `venueRoutes` and `mapRoutes` are also mounted on `/api/venues` as a **deprecated** backward-compatibility alias on the internal domain until Backstage and Team Aura complete their migration.
 
 - **Controllers (`src/controllers/`)**:
   Translate between HTTP and the application layer: read request data, call the service, and render the
@@ -97,9 +96,7 @@ Every error response uses one shape, including 404s and CORS rejections:
 
 ### 3.3 Health and readiness
 
-`GET /health` reports process liveness and reaches no dependency, so it stays `200` even when the venue
-store is down. `GET /ready` pings the venue store and answers `503` while it is unreachable, which lets an
-orchestrator stop routing traffic to a replica that cannot serve requests. Both are unauthenticated.
+`GET /health` (and `GET /venues/health`) reports process liveness and reaches no dependency, so it stays `200` even when the venue store is down. `GET /ready` (and `GET /venues/ready`) pings the venue store and answers `503` while it is unreachable, which lets an orchestrator stop routing traffic to a replica that cannot serve requests. Serving both probes under `/venues` makes them reachable through the shared gateway prefix, while keeping `/health` and `/ready` at the root preserves internal and container orchestrator probes. All four probe paths are unauthenticated and mounted ahead of `/venues/:id`.
 
 The probe is bounded: `ReadinessService` gives up after 2 seconds and reports `not_ready`, so a store that
 accepts the connection but never answers cannot hold `/ready` open past the orchestrator's own timeout.

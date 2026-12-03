@@ -43,10 +43,14 @@ Read endpoints (`GET /venues`, `GET /venues/{id}`) accept any authenticated role
 
 ### Route Authorization Table
 
+On the shared platform gateway, **`/venues` is the only public path prefix** owned by `venue-service` (serving `/venues`, `/venues/{id}`, `/venues/{id}/map`, `/venues/health`, and `/venues/ready`). Root `/health` and `/ready` remain mounted for internal/orchestrator probes. The `/api/venues/**` alias is **deprecated** (kept temporarily on the internal domain for backward compatibility until Backstage and Team Aura confirm migration, and no longer routed on the shared gateway).
+
 | Method | Path | Authentication / Allowed Roles | Notes |
 |---|---|---|---|
-| `GET` | `/health` | Public (none) | Process liveness |
-| `GET` | `/ready` | Public (none) | Store readiness (`venue-db`) |
+| `GET` | `/health` | Public (none) | Process liveness (root / internal probe) |
+| `GET` | `/venues/health` | Public (none) | Process liveness (gateway `/venues` prefix) |
+| `GET` | `/ready` | Public (none) | Store readiness (`venue-db`, root / internal probe) |
+| `GET` | `/venues/ready` | Public (none) | Store readiness (`venue-db`, gateway `/venues` prefix) |
 | `GET` | `/venues` | Authenticated (any role) | Returns only venues with `latestMapVersion >= 1` |
 | `GET` | `/venues/{id}` | Authenticated (any role) | Returns venue metadata including `latestMapVersion` |
 | `POST` | `/venues` | Authenticated (`VENUE_OWNER`) | `403` for other roles |
@@ -95,7 +99,7 @@ team, and `scripts/make-token` only signs tokens with the shared secret.
 Process liveness. Does not reach any dependency, so it stays `200` even when the venue store is down.
 
 - **Method**: `GET`
-- **Path**: `/health`
+- **Path**: `/health` and `/venues/health`
 - **Authentication**: None
 - **Response**: `200 OK`
   ```json
@@ -112,7 +116,7 @@ Dependency readiness. Pings the venue store, so an orchestrator can stop routing
 that cannot serve requests.
 
 - **Method**: `GET`
-- **Path**: `/ready`
+- **Path**: `/ready` and `/venues/ready`
 - **Authentication**: None
 - **Response**: `200 OK` when the venue store answers
   ```json
@@ -138,7 +142,7 @@ The probe gives up after 2 seconds, so the response arrives quickly even while t
 Paginated search across registered venues that have at least one saved map (`latestMapVersion >= 1`). Venues without a map (`latestMapVersion === 0`) are excluded because they cannot host events.
 
 - **Method**: `GET`
-- **Path**: `/venues` (also accessible via `/api/venues`)
+- **Path**: `/venues` (**deprecated** internal alias: `/api/venues`)
 - **Authentication**: Required (any authenticated role; `401` if missing/invalid)
 - **Query parameters**:
 
@@ -195,7 +199,7 @@ Paginated search across registered venues that have at least one saved map (`lat
 Creates a new physical venue record. The `ownerId` is automatically attributed from the authenticated context.
 
 - **Method**: `POST`
-- **Path**: `/venues` (also accessible via `/api/venues`)
+- **Path**: `/venues` (**deprecated** internal alias: `/api/venues`)
 - **Authentication**: Required (`role: "VENUE_OWNER"`, otherwise `403`)
 - **Headers**:
   - `Content-Type: application/json`
@@ -264,7 +268,7 @@ Creates a new physical venue record. The `ownerId` is automatically attributed f
 Returns a single venue (including `latestMapVersion` and `ownerId`, without map geometry) so clients and event flows can inspect venue details or decide edit permissions. Venues without a map return `latestMapVersion: 0`.
 
 - **Method**: `GET`
-- **Path**: `/venues/{id}` (also accessible via `/api/venues/{id}`)
+- **Path**: `/venues/{id}` (**deprecated** internal alias: `/api/venues/{id}`)
 - **Authentication**: Required (any authenticated role)
 - **Response**: `200 OK` with the venue object (same shape as `3.4`)
 - **Error Responses**:
@@ -287,7 +291,7 @@ Full format, rules and examples: [`docs/map-format.md`](map-format.md).
 | `POST` | `/venues/{id}/map` | `VENUE_OWNER` + owner of the venue | `201`, `400`, `401`, `403`, `404`, `422` |
 | `GET` | `/venues/{id}/map[?version=N]` | any authenticated partner role | `200`, `400`, `401`, `404` |
 
-Both are also mounted under `/api/venues/{id}/map`. Map bodies may be up to 10 MB.
+Both are also mounted under `/api/venues/{id}/map` (**deprecated** internal compatibility alias). Map bodies may be up to 10 MB.
 
 **Saving (`POST`).** Check order: `401` missing token, `403` role or non-owner, `404`
 unknown venue, `400` malformed payload (field path in the message), `422` with
