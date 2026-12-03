@@ -179,6 +179,31 @@ When `OTEL_EXPORTER_OTLP_ENDPOINT` is configured, metrics are pushed every 15 s 
 - Node.js runtime metrics (`nodejs_eventloop_delay_*`, heap/RSS memory, GC) from `@opentelemetry/instrumentation-runtime-node`.
 - A ready-to-import Grafana dashboard lives at [`docs/observability/venue-service-dashboard.json`](docs/observability/venue-service-dashboard.json).
 
+#### Custom Venue Domain Metrics
+
+All domain instruments are defined in [`src/observability/venueMetrics.ts`](src/observability/venueMetrics.ts) using low-cardinality labels only (never `venueId`, `ownerId`, city, or free text):
+
+| OTel Name | Prometheus Name | Type | Labels | Meaning |
+|---|---|---|---|---|
+| `venues.registered` | `venues_registered_total` | Counter | `result` (`created`, `validation_error`, `forbidden`, `conflict`) | Venue registration attempts by outcome |
+| `venues.total` | `venues_total` | Observable Gauge | — | Total registered venues (`countDocuments`, cached ≥ 60 s) |
+| `venues.map.versions_saved` | `venues_map_versions_saved_total` | Counter | `result` (`saved`, `invalid`, `conflict`) | Seat-map save attempts by outcome |
+| `venues.map.validation_errors` | `venues_map_validation_errors_total` | Counter | `code` (`NO_STAGE`, `UNNAMED_ZONE`, `EMPTY_ZONE`, `SEAT_WITHOUT_ZONE`, `DUPLICATE_LABEL`, `OVERLAP`) | Business-rule violations per map rule code |
+| `venues.map.seats` | `venues_map_seats_{bucket,count,sum}` | Histogram | — | Seat count distribution of each saved map version |
+| `venues.map.save.duration` | `venues_map_save_duration_seconds_{bucket,count,sum}` | Histogram (`s`) | `result` (`saved`, `invalid`, `conflict`) | End-to-end parse, validate, and persist duration of `saveMap` |
+| `venues.search.requests` | `venues_search_requests_total` | Counter | `kind` (`text`, `geo`, `list`) | Venue search/listing requests by query kind |
+| `venues.search.results` | `venues_search_results_{bucket,count,sum}` | Histogram | `kind` (`text`, `geo`, `list`) | Matching venue hit count per query (tracks 0-result searches) |
+| `venues.map.reconciled` | `venues_map_reconciled_total` | Counter | — | Stale venue map pointers repaired during boot reconciliation |
+
+In the platform deployment (`malevolent-shrine/appDefinitions/subagentes/venue-service.yml`), configure:
+
+```yaml
+- name: OTEL_EXPORTER_OTLP_ENDPOINT
+  value: http://observability.alloy:4318
+- name: OTEL_SERVICE_NAME
+  value: venue-service
+```
+
 ---
 
 ## Available Scripts
