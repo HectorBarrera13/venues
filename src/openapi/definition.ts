@@ -259,6 +259,33 @@ function venueOperations(suffix: string): PathItemObject {
   };
 }
 
+function healthOperations(suffix: string): PathItemObject {
+  return {
+    get: {
+      operationId: `getHealth${suffix}`,
+      summary: 'Health check',
+      description: 'Process liveness. Does not reach any dependency.',
+      responses: {
+        200: jsonResponse('Service is healthy', { $ref: '#/components/schemas/HealthStatus' }),
+      },
+    },
+  };
+}
+
+function readyOperations(suffix: string): PathItemObject {
+  return {
+    get: {
+      operationId: `getReadiness${suffix}`,
+      summary: 'Readiness check',
+      description: 'Reports whether the venue store is reachable. Answers 503 while it is not.',
+      responses: {
+        200: jsonResponse('Dependencies are reachable', { $ref: '#/components/schemas/ReadinessStatus' }),
+        503: jsonResponse('Venue store is unreachable', { $ref: '#/components/schemas/ReadinessStatus' }),
+      },
+    },
+  };
+}
+
 export const openApiDefinition: OpenAPIDocument = {
   openapi: '3.0.3',
   info: {
@@ -272,27 +299,10 @@ export const openApiDefinition: OpenAPIDocument = {
     '/api/venues/{id}': venueByIdOperations('Api'),
     '/venues/{id}/map': mapOperations(''),
     '/api/venues/{id}/map': mapOperations('Api'),
-    '/health': {
-      get: {
-        operationId: 'getHealth',
-        summary: 'Health check',
-        description: 'Process liveness. Does not reach any dependency.',
-        responses: {
-          200: jsonResponse('Service is healthy', { $ref: '#/components/schemas/HealthStatus' }),
-        },
-      },
-    },
-    '/ready': {
-      get: {
-        operationId: 'getReadiness',
-        summary: 'Readiness check',
-        description: 'Reports whether the venue store is reachable. Answers 503 while it is not.',
-        responses: {
-          200: jsonResponse('Dependencies are reachable', { $ref: '#/components/schemas/ReadinessStatus' }),
-          503: jsonResponse('Venue store is unreachable', { $ref: '#/components/schemas/ReadinessStatus' }),
-        },
-      },
-    },
+    '/health': healthOperations(''),
+    '/venues/health': healthOperations('Venues'),
+    '/ready': readyOperations(''),
+    '/venues/ready': readyOperations('Venues'),
   },
   components: {
     securitySchemes: {

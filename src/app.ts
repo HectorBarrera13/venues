@@ -14,12 +14,13 @@ app.use(cors);
 // Seat maps can hold up to MAP_LIMITS.maxSeats seats, far above the default 100 kB body limit.
 app.use(['/venues/:id/map', '/api/venues/:id/map'], express.json({ limit: MAP_BODY_LIMIT }));
 app.use(express.json());
+// Mount unauthenticated probes before `/venues` so `GET /venues/:id` never captures `/venues/health` or `/venues/ready`.
+app.use(['/health', '/venues/health'], healthRoutes);
+app.use(['/ready', '/venues/ready'], readyRoutes);
 app.use('/venues/:id/map', mapRoutes);
 app.use('/api/venues/:id/map', mapRoutes);
 app.use('/venues', venueRoutes);
 app.use('/api/venues', venueRoutes);
-app.use('/health', healthRoutes);
-app.use('/ready', readyRoutes);
 app.use(notFound);
 app.use(errorHandler);
 

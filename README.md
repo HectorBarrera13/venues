@@ -76,9 +76,8 @@ Developed and maintained by **Team SubAgentes**.
    npm run token:make -- --role VENUE_OWNER --sub owner-1 --expired
    ```
 
-   Every venue endpoint requires `Authorization: Bearer <token>`. `POST /venues` additionally requires
-   the `VENUE_OWNER` role, and the venue owner is always taken from the token `sub` claim. The full
-   contract lives in [`src/auth/authConfig.ts`](src/auth/authConfig.ts).
+   Every venue business endpoint requires `Authorization: Bearer <token>`. `POST /venues` additionally requires
+   the `VENUE_OWNER` role, and the venue owner is always taken from the token `sub` claim. On the shared platform gateway, **`/venues` is the only public prefix** (serving `/venues`, `/venues/{id}`, `/venues/{id}/map`, and the unauthenticated `/venues/health` and `/venues/ready` probes; `/health` and `/ready` also remain at the root for internal/container probes). The full auth contract lives in [`src/auth/authConfig.ts`](src/auth/authConfig.ts).
 
 ### Running Locally
 
@@ -150,7 +149,7 @@ The store contract lives in the code, not in an ORM schema:
 
 Every index the service relies on is created by `ensureIndexes` at boot, before the API starts listening — the `2dsphere` index on `venues.location`, the unique **partial** index on `venues.osmRef` (only string values take part, so venues without an OpenStreetMap reference never collide), the unique `venueId + version` index on `map_versions` (the one concurrent map saves conflict on), and the plain lookup indexes. Then `reconcileMapPointers` adopts any snapshot a crash left behind the venue pointer (ADR-002). If provisioning fails the process exits instead of serving traffic without its contract, so no deploy job or init container is needed. `npm run db:indexes` runs the same idempotent step by hand, and `npm run db:check` asserts the store against the contract, listing any missing or diverging index (and any orphan snapshot awaiting the next boot).
 
-The venue routes use `VenueRepository.ts`, which stores records through the native driver. `POST /venues` creates a venue and its owner record when needed (`409` on a duplicate `osmRef`); `GET /venues` reads persisted venues as `{ data, pagination }`; `GET /venues/{id}` reads one venue or answers `404`. Both `/api/venues` aliases use the same repository. Data remains in MongoDB after the API process restarts.
+The venue routes use `VenueRepository.ts`, which stores records through the native driver. `POST /venues` creates a venue and its owner record when needed (`409` on a duplicate `osmRef`); `GET /venues` reads persisted venues as `{ data, pagination }`; `GET /venues/{id}` reads one venue or answers `404`. `/venues` is the sole public gateway prefix (including `/venues/health` and `/venues/ready`); the `/api/venues` alias is deprecated and retained only for temporary internal compatibility. Data remains in MongoDB after the API process restarts.
 
 ### Database addresses
 
