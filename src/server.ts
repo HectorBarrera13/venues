@@ -1,8 +1,10 @@
+import './instrumentation';
 import app from './app';
 import { connectDatabase } from './database/mongo';
 import { ensureIndexes } from './database/indexes';
 import { reconcileMapPointers } from './database/reconcile';
 import { logger } from './observability/logger';
+import { registerVenuesTotalGauge } from './observability/venueMetrics';
 
 const port = Number(process.env.PORT || 3000);
 
@@ -18,6 +20,7 @@ connectDatabase()
     if (reconciled > 0) {
       logger.info({ reconciled }, 'Reconciled stale venue map pointer(s)');
     }
+    registerVenuesTotalGauge(db);
   })
   .then(() => {
     app.listen(port, () => logger.info({ port }, 'Server listening'));

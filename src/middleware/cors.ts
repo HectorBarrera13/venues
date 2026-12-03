@@ -65,6 +65,7 @@ export function corsMiddleware(req: Request, res: Response, next: NextFunction):
 
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Expose-Headers', 'traceresponse, X-Trace-Id');
     res.setHeader('Vary', 'Origin');
   }
 
@@ -72,7 +73,8 @@ export function corsMiddleware(req: Request, res: Response, next: NextFunction):
     res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, PUT, PATCH, POST, DELETE, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      req.headers['access-control-request-headers'] || 'Content-Type, Authorization, Accept, X-Requested-With, Origin'
+      req.headers['access-control-request-headers'] ||
+        'Content-Type, Authorization, Accept, X-Requested-With, Origin, traceparent, tracestate, baggage'
     );
     res.setHeader('Access-Control-Max-Age', '86400');
     res.sendStatus(204);
