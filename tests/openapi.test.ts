@@ -3,7 +3,7 @@ import path from 'node:path';
 import { MAP_ERROR_CODES } from '../src/maps/mapFormat';
 import { openApiDefinition } from '../src/openapi/definition';
 
-type Operation = { responses: Record<string, unknown> };
+type Operation = { operationId: string; responses: Record<string, unknown> };
 type PathItem = Record<string, Operation>;
 
 const paths = openApiDefinition.paths as unknown as Record<string, PathItem>;
@@ -25,8 +25,22 @@ describe('OpenAPI contract', () => {
     ['/venues/{id}', 'get', ['200', '404']],
     ['/venues/{id}/map', 'post', ['201', '401', '403', '404', '422']],
     ['/venues/{id}/map', 'get', ['200', '400', '404']],
+    ['/health', 'get', ['200']],
+    ['/venues/health', 'get', ['200']],
+    ['/ready', 'get', ['200', '503']],
+    ['/venues/ready', 'get', ['200', '503']],
   ])('%s %s documents %j', (pathName, method, expected) => {
     expect(statuses(pathName, method)).toEqual(expect.arrayContaining(expected));
+  });
+
+  it('assigns a unique operationId to every operation', () => {
+    const ids: string[] = [];
+    for (const item of Object.values(paths)) {
+      for (const operation of Object.values(item)) {
+        ids.push(operation.operationId);
+      }
+    }
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it('documents every route under /api as well', () => {

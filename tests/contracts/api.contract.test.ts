@@ -16,7 +16,7 @@ import { venueRepository } from '../../src/repositories/VenueRepository';
 import { readinessService } from '../../src/services/ReadinessService';
 import { mapVersionRepository } from '../../src/services/map/MapVersionRepository';
 import { buildVenue, validVenuePayload } from '../helpers/venues';
-import { ContractValidator, expectToMatchContract } from './openapiContract';
+import { ContractValidator, expectToMatchContract, loadSpec, matchPath } from './openapiContract';
 
 const TEST_SECRET = 'contract-test-secret';
 process.env.JWT_SECRET = TEST_SECRET;
@@ -212,20 +212,27 @@ describe('Backend <-> OpenAPI contract (VEN-702)', () => {
     });
   });
 
-  describe('GET /health & GET /ready', () => {
-    it('/health 200 matches HealthStatus schema', async () => {
-      const res = await request(app).get('/health').expect(200);
+  describe('GET /health & GET /ready (root and /venues prefix)', () => {
+    it.each(['/health', '/venues/health'])('%s 200 matches HealthStatus schema without auth', async (probePath) => {
+      const res = await request(app).get(probePath).expect(200);
       expectToMatchContract(res);
     });
 
-    it('/ready 200 and 503 match ReadinessStatus schema', async () => {
+    it.each(['/ready', '/venues/ready'])('%s 200 and 503 match ReadinessStatus schema without auth', async (probePath) => {
       jest.spyOn(readinessService, 'checkVenueStore').mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-      expectToMatchContract(await request(app).get('/ready').expect(200));
-      expectToMatchContract(await request(app).get('/ready').expect(503));
+      expectToMatchContract(await request(app).get(probePath).expect(200));
+      expectToMatchContract(await request(app).get(probePath).expect(503));
     });
   });
 
-  describe('Contract validator self-test (negative cases)', () => {
+  describe('Contract validator self-test (negative cases & path precedence)', () => {
+    it('prefers concrete paths (/venues/health, /venues/ready) over templated /venues/{id}', () => {
+      const spec = loadSpec();
+      expect(matchPath(spec, '/venues/health')).toBe('/venues/health');
+      expect(matchPath(spec, '/venues/ready')).toBe('/venues/ready');
+      expect(matchPath(spec, `/venues/${VENUE_UUID}`)).toBe('/venues/{id}');
+    });
+
     it('rejects a response missing required fields or having wrong types', () => {
       const validator = new ContractValidator();
       const missingField = validator.check('GET', '/health', 200, {});

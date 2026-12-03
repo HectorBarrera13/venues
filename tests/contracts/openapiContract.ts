@@ -63,6 +63,8 @@ export function toJsonSchema(node: unknown): unknown {
 /** Turns an Express path (`/venues/abc/map`) into its OpenAPI template (`/venues/{id}/map`). */
 export function matchPath(spec: Spec, requestPath: string): string | undefined {
   const pathname = requestPath.split('?')[0].replace(/\/+$/, '') || '/';
+  // OpenAPI 3.0 §4.7.9.1: concrete paths take precedence over templated paths (e.g. /venues/health over /venues/{id}).
+  if (Object.prototype.hasOwnProperty.call(spec.paths, pathname)) return pathname;
   return Object.keys(spec.paths).find((template) => {
     const pattern = new RegExp(`^${template.replace(/\{[^}]+\}/g, '[^/]+')}$`);
     return pattern.test(pathname);

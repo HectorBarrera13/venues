@@ -1,7 +1,8 @@
 const express = require('express');
 const request = require('supertest');
+const app = require('../src/app').default;
 const { createReadyRouter } = require('../src/routes/readyRoutes');
-const { ReadinessService } = require('../src/services/ReadinessService');
+const { ReadinessService, readinessService } = require('../src/services/ReadinessService');
 const errorHandler = require('../src/middleware/errorHandler').default;
 
 function appWithProbe(probe) {
@@ -87,6 +88,22 @@ describe('ReadinessService', () => {
     const service = new ReadinessService(client, 1000);
 
     await expect(service.checkVenueStore()).resolves.toBe(true);
+  });
+});
+
+describe.each(['/ready', '/venues/ready'])('Mounted app GET %s', (probePath) => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('answers 200 and 503 without hitting authentication', async () => {
+    jest.spyOn(readinessService, 'checkVenueStore').mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    const up = await request(app).get(probePath).expect(200);
+    expect(up.body).toEqual({ status: 'ready', venueStore: 'up' });
+
+    const down = await request(app).get(probePath).expect(503);
+    expect(down.body).toEqual({ status: 'not_ready', venueStore: 'down' });
   });
 });
 
