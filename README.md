@@ -158,6 +158,52 @@ The venue routes use `VenueRepository.ts`, which stores records through the nati
 | Inside the `api` container | `mongo:27017` | Service name on the compose network; set by `compose.yaml` |
 | On the host (scripts, editors) | `127.0.0.1:27017` | Published by the `mongo` service; comes from `.env` |
 
+### Logging, Tracing & Environment Variables
+
+The service writes one structured JSON log object per line to `stdout` (collected by Alloy and shipped to Loki in the platform stack).
+
+- `LOG_LEVEL`: Controls pino verbosity (`fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`). Defaults to `info` at runtime and `silent` during Jest runs.
+- `authorization` and `cookie` headers are automatically redacted as `[REDACTED]`, and request bodies are never logged.
+- Unauthenticated probes (`/health`, `/ready`, `/venues/health`, `/venues/ready`) log at `debug` level so they do not flood Loki at `info`.
+- `OTEL_SERVICE_NAME`: Service name reported in OpenTelemetry telemetry (default `venue-service`).
+- `OTEL_EXPORTER_OTLP_ENDPOINT`: Base OTLP/HTTP endpoint (e.g. `http://observability.alloy:4318`). When unset (local dev, CI, Jest), no OTLP exporters are created and the service boots with zero collector dependency.
+- W3C `traceparent`/`baggage` propagation is enabled across HTTP requests, MongoDB commands (sanitised), response headers (`traceresponse`, `X-Trace-Id`), and log correlation (`trace_id`, `span_id`).
+
+#### Service & Runtime Metrics (Prometheus via Alloy OTLP)
+
+When `OTEL_EXPORTER_OTLP_ENDPOINT` is configured, metrics are pushed every 15 s via OTLP/HTTP to Alloy (`otelcol.exporter.prometheus`), which maps OTel dots/units to Prometheus naming:
+
+- `http_server_request_duration_seconds_bucket`, `_count`, `_sum` — HTTP latency histogram (`5 ms … 10 s`, exemplars linked to Tempo) with labels `service_name`, `http_request_method`, `http_route` (template only, never raw IDs), `http_response_status_code`.
+- `http_server_active_requests` — In-flight HTTP requests (`http_request_method`).
+- `db_client_operation_duration_seconds_{bucket,count,sum}` & `db_client_connection_count` — MongoDB command duration (`db_operation_name`, `db_collection_name`, `status`) and checked-out connections.
+- Node.js runtime metrics (`nodejs_eventloop_delay_*`, heap/RSS memory, GC) from `@opentelemetry/instrumentation-runtime-node`.
+- A ready-to-import Grafana dashboard lives at [`docs/observability/venue-service-dashboard.json`](docs/observability/venue-service-dashboard.json).
+
+#### Custom Venue Domain Metrics
+
+All domain instruments are defined in [`src/observability/venueMetrics.ts`](src/observability/venueMetrics.ts) using low-cardinality labels only (never `venueId`, `ownerId`, city, or free text):
+
+| OTel Name | Prometheus Name | Type | Labels | Meaning |
+|---|---|---|---|---|
+| `venues.registered` | `venues_registered_total` | Counter | `result` (`created`, `validation_error`, `forbidden`, `conflict`) | Venue registration attempts by outcome |
+| `venues.total` | `venues_total` | Observable Gauge | — | Total registered venues (`countDocuments`, cached ≥ 60 s) |
+| `venues.map.versions_saved` | `venues_map_versions_saved_total` | Counter | `result` (`saved`, `invalid`, `conflict`) | Seat-map save attempts by outcome |
+| `venues.map.validation_errors` | `venues_map_validation_errors_total` | Counter | `code` (`NO_STAGE`, `UNNAMED_ZONE`, `EMPTY_ZONE`, `SEAT_WITHOUT_ZONE`, `DUPLICATE_LABEL`, `OVERLAP`) | Business-rule violations per map rule code |
+| `venues.map.seats` | `venues_map_seats_{bucket,count,sum}` | Histogram | — | Seat count distribution of each saved map version |
+| `venues.map.save.duration` | `venues_map_save_duration_seconds_{bucket,count,sum}` | Histogram (`s`) | `result` (`saved`, `invalid`, `conflict`) | End-to-end parse, validate, and persist duration of `saveMap` |
+| `venues.search.requests` | `venues_search_requests_total` | Counter | `kind` (`text`, `geo`, `list`) | Venue search/listing requests by query kind |
+| `venues.search.results` | `venues_search_results_{bucket,count,sum}` | Histogram | `kind` (`text`, `geo`, `list`) | Matching venue hit count per query (tracks 0-result searches) |
+| `venues.map.reconciled` | `venues_map_reconciled_total` | Counter | — | Stale venue map pointers repaired during boot reconciliation |
+
+In the platform deployment (`malevolent-shrine/appDefinitions/subagentes/venue-service.yml`), configure:
+
+```yaml
+- name: OTEL_EXPORTER_OTLP_ENDPOINT
+  value: http://observability.alloy:4318
+- name: OTEL_SERVICE_NAME
+  value: venue-service
+```
+
 ---
 
 ## Available Scripts

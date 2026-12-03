@@ -12,6 +12,12 @@ import type { AuthenticatedUser } from '../../auth/AuthenticatedUser';
 import type MapVersion from '../../entities/MapVersion';
 import ApiError from '../../errors/ApiError';
 import type { MapValidationIssue } from '../../maps/mapFormat';
+import {
+  recordMapSaveDuration,
+  recordMapSeats,
+  recordMapValidationErrors,
+  recordMapVersionSaved,
+} from '../../observability/venueMetrics';
 import { venueRepository, type VenueStore } from '../../repositories/VenueRepository';
 import { MapVersionConflictError, mapVersionRepository, type MapVersionStore } from './MapVersionRepository';
 import { checkMapRules } from './mapRules';
@@ -35,15 +41,41 @@ export class MapService {
       throw ApiError.forbidden('Only the venue owner can save its seat map');
     }
 
-    const map = parseMapPayload(body);
+    const startNs = process.hrtime.bigint();
+    const elapsedSeconds = () => Number(process.hrtime.bigint() - startNs) / 1e9;
+
+    let map: ReturnType<typeof parseMapPayload>;
+    try {
+      map = parseMapPayload(body);
+    } catch (error) {
+      recordMapVersionSaved('invalid');
+      recordMapSaveDuration(elapsedSeconds(), 'invalid');
+      throw error;
+    }
+
     const issues: MapValidationIssue[] = checkMapRules(map);
-    if (issues.length > 0) throw ApiError.unprocessable(MAP_VALIDATION_MESSAGE, { errors: issues });
+    if (issues.length > 0) {
+      recordMapValidationErrors(issues.map((issue) => issue.code));
+      recordMapVersionSaved('invalid');
+      recordMapSaveDuration(elapsedSeconds(), 'invalid');
+      throw ApiError.unprocessable(MAP_VALIDATION_MESSAGE, { errors: issues });
+    }
 
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await this.maps.saveNewVersion(venueId, map);
+        const saved = await this.maps.saveNewVersion(venueId, map);
+        recordMapVersionSaved('saved');
+        recordMapSaveDuration(elapsedSeconds(), 'saved');
+        recordMapSeats(map.seats.length);
+        return saved;
       } catch (error) {
-        if (!(error instanceof MapVersionConflictError) || attempt > SAVE_CONFLICT_RETRIES) throw error;
+        if (!(error instanceof MapVersionConflictError) || attempt > SAVE_CONFLICT_RETRIES) {
+          if (error instanceof MapVersionConflictError) {
+            recordMapVersionSaved('conflict');
+            recordMapSaveDuration(elapsedSeconds(), 'conflict');
+          }
+          throw error;
+        }
       }
     }
   }

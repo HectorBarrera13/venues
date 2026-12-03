@@ -1,6 +1,10 @@
+import { SpanStatusCode, trace } from '@opentelemetry/api';
 import type { ErrorRequestHandler } from 'express';
+import type { Logger } from 'pino';
 import { VenueValidationError } from '../entities/Venue';
 import ApiError, { type ApiErrorDetails } from '../errors/ApiError';
+import { logger } from '../observability/logger';
+import { resolveRouteTemplate } from '../observability/routeTemplate';
 
 export interface HttpError {
   status: number;
@@ -40,12 +44,45 @@ export function toHttpError(error: unknown): HttpError {
 }
 
 /**
+ * Builds an Express error handler that logs 5xx errors with stack traces at
+ * `error` level and 4xx errors without stack traces at `warn` level.
+ */
+export function createErrorHandler(targetLogger: Logger = logger): ErrorRequestHandler {
+  return (error, req, res, _next) => {
+    const { status, message, details } = toHttpError(error);
+    const context = {
+      status,
+      ...(req?.method ? { method: req.method } : {}),
+      route: resolveRouteTemplate(req),
+      ...(req?.user?.userId ? { user_id: req.user.userId } : {}),
+    };
+
+    if (status >= 500) {
+      const err = error instanceof Error ? error : new Error(message);
+      const activeSpan = trace.getActiveSpan();
+      if (activeSpan) {
+        activeSpan.recordException(err);
+        activeSpan.setStatus({ code: SpanStatusCode.ERROR, message });
+      }
+      targetLogger.error(
+        {
+          ...context,
+          err,
+        },
+        message
+      );
+    } else {
+      targetLogger.warn(context, message);
+    }
+
+    res.status(status).json({ ...details, error: message });
+  };
+}
+
+/**
  * Single place where an error becomes an HTTP response.
  * Controllers only forward errors here.
  */
-export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
-  const { status, message, details } = toHttpError(error);
-  res.status(status).json({ ...details, error: message });
-};
+export const errorHandler: ErrorRequestHandler = createErrorHandler();
 
 export default errorHandler;

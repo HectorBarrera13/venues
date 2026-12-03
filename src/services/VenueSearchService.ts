@@ -1,5 +1,6 @@
 import type Venue from '../entities/Venue';
 import ApiError from '../errors/ApiError';
+import { recordVenueSearch, type VenueSearchKind } from '../observability/venueMetrics';
 import {
   venueRepository,
   type VenueSearchHit,
@@ -46,6 +47,16 @@ function hasActiveFilters(filters: VenueSearchFilters): boolean {
   return Boolean(filters.near || filters.country || filters.city || filters.name);
 }
 
+function classifySearchKind(filters: VenueSearchFilters): VenueSearchKind {
+  if (filters.near) {
+    return 'geo';
+  }
+  if (filters.country || filters.city || filters.name) {
+    return 'text';
+  }
+  return 'list';
+}
+
 /**
  * Application service for C4 venue detail and C5 venue listing/search.
  * Validates query parameters before touching the venue store and enforces
@@ -59,6 +70,7 @@ export class VenueSearchService {
   async searchVenues(rawQuery?: unknown): Promise<Paginated<VenueSearchHit>> {
     const { page, limit, filters } = parseSearchQuery(rawQuery);
     const skip = (page - 1) * limit;
+    const kind = classifySearchKind(filters);
 
     const { items, total } = hasActiveFilters(filters)
       ? await this.repository.search({ skip, take: limit, filters })
@@ -66,6 +78,8 @@ export class VenueSearchService {
           items: result.items.map((venue) => ({ venue })),
           total: result.total,
         }));
+
+    recordVenueSearch(kind, total);
 
     return {
       data: items,
