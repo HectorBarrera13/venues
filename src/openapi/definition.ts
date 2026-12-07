@@ -181,17 +181,14 @@ function mapOperations(suffix: string): PathItemObject {
     get: {
       operationId: `getVenueMap${suffix}`,
       summary: 'Get a seat map version',
-      description: 'Returns the latest version, or the one given in "version".',
+      description: 'Public endpoint. Returns the latest version, or the one given in "version".',
       parameters: [
         idParameter,
         queryParameter('version', 'Map version to read; latest when omitted.', { type: 'integer', minimum: 1 }),
       ],
-      security: partnerSecurity,
       responses: {
         200: jsonResponse('Map version', mapVersionRef),
         400: jsonResponse('"version" is not a positive integer', errorRef),
-        401: jsonResponse('Missing, invalid or expired access token', errorRef),
-        403: jsonResponse('Authenticated role is not a partner role', errorRef),
         404: jsonResponse('Venue not found, venue without map, or unknown version', errorRef),
         500: jsonResponse('Server error', errorRef),
       },
@@ -204,12 +201,10 @@ function venueByIdOperations(suffix: string): PathItemObject {
     get: {
       operationId: `getVenueById${suffix}`,
       summary: 'Get a venue by ID',
-      description: 'Available to any authenticated user. Returns the venue record including latestMapVersion without map geometry.',
+      description: 'Public endpoint. Returns the venue record including latestMapVersion without map geometry.',
       parameters: [idParameter],
-      security: partnerSecurity,
       responses: {
         200: jsonResponse('Venue found', venueRef),
-        401: jsonResponse('Missing, invalid or expired access token', errorRef),
         404: jsonResponse('Venue not found', errorRef),
         500: jsonResponse('Server error', errorRef),
       },
@@ -222,15 +217,13 @@ function venueOperations(suffix: string): PathItemObject {
     get: {
       operationId: `listVenues${suffix}`,
       summary: 'List and search venues',
-      description: 'Paginated search across venues with at least one saved map version (latestMapVersion >= 1). '
-        + 'Available to any authenticated user. Geospatial queries (lat, lng, radius_km) sort ascending by '
+      description: 'Public paginated search across venues with at least one saved map version (latestMapVersion >= 1). '
+        + 'Geospatial queries (lat, lng, radius_km) sort ascending by '
         + 'distance and include distance_km rounded to two decimal places.',
       parameters: listVenuesParameters,
-      security: partnerSecurity,
       responses: {
         200: jsonResponse('One page of venues', { $ref: '#/components/schemas/VenuePage' }),
         400: jsonResponse('Invalid pagination, filter parameters, or coordinates/radius', errorRef),
-        401: jsonResponse('Missing, invalid or expired access token', errorRef),
         500: jsonResponse('Server error', errorRef),
       },
     },

@@ -133,41 +133,46 @@ describe.each(['/venues', '/api/venues'])('seat map endpoints under %s', (base) 
   });
 
   describe('GET /{id}/map', () => {
-    it('answers 401 without a token', async () => {
-      await request(app).get(url).expect(401);
+    it('allows public unauthenticated access to read the latest version', async () => {
+      jest.spyOn(venueRepository, 'findById').mockResolvedValue(mappedVenue(2));
+      jest.spyOn(mapVersionRepository, 'findLatest').mockResolvedValue(storedVersion(2));
+      const response = await request(app).get(url).expect(200);
+      expect(response.body.version).toBe(2);
     });
 
     it('answers 400 for an invalid version before touching the store', async () => {
       const findById = jest.spyOn(venueRepository, 'findById');
-      const response = await request(app).get(`${url}?version=0`).set('Authorization', ORGANIZER).expect(400);
+      const response = await request(app).get(`${url}?version=0`).expect(400);
       expect(response.body.error).toContain('"version"');
       expect(findById).not.toHaveBeenCalled();
     });
 
-    it('lets any partner role read the latest version', async () => {
+    it('also succeeds when an Authorization header is sent by any role', async () => {
       jest.spyOn(venueRepository, 'findById').mockResolvedValue(mappedVenue(2));
       jest.spyOn(mapVersionRepository, 'findLatest').mockResolvedValue(storedVersion(2));
-      const response = await request(app).get(url).set('Authorization', ORGANIZER).expect(200);
-      expect(response.body.version).toBe(2);
+      for (const auth of [OWNER, ORGANIZER, bearer('FAN')]) {
+        const response = await request(app).get(url).set('Authorization', auth).expect(200);
+        expect(response.body.version).toBe(2);
+      }
     });
 
     it('answers 404 for a venue without map, not 200 with null', async () => {
       // ADR-002: the log is the authority — no map means no snapshot in it.
       jest.spyOn(venueRepository, 'findById').mockResolvedValue(mappedVenue(0));
       jest.spyOn(mapVersionRepository, 'findLatest').mockResolvedValue(null);
-      const response = await request(app).get(url).set('Authorization', OWNER).expect(404);
+      const response = await request(app).get(url).expect(404);
       expect(response.body.error).toMatch(/no map yet/i);
     });
 
     it('answers 404 for an unknown venue', async () => {
       jest.spyOn(venueRepository, 'findById').mockResolvedValue(null);
-      await request(app).get(url).set('Authorization', OWNER).expect(404);
+      await request(app).get(url).expect(404);
     });
 
     it('returns the exact version even when a newer one exists', async () => {
       jest.spyOn(venueRepository, 'findById').mockResolvedValue(mappedVenue(2));
       const find = jest.spyOn(mapVersionRepository, 'findByVenueVersion').mockResolvedValue(storedVersion(1));
-      const response = await request(app).get(`${url}?version=1`).set('Authorization', OWNER).expect(200);
+      const response = await request(app).get(`${url}?version=1`).expect(200);
       expect(response.body.version).toBe(1);
       expect(find).toHaveBeenCalledWith('venue-1', 1);
     });
@@ -175,7 +180,7 @@ describe.each(['/venues', '/api/venues'])('seat map endpoints under %s', (base) 
     it('answers 404 for a version that was never saved', async () => {
       jest.spyOn(venueRepository, 'findById').mockResolvedValue(mappedVenue(2));
       jest.spyOn(mapVersionRepository, 'findByVenueVersion').mockResolvedValue(null);
-      const response = await request(app).get(`${url}?version=99`).set('Authorization', OWNER).expect(404);
+      const response = await request(app).get(`${url}?version=99`).expect(404);
       expect(response.body.error).toMatch(/version 99/);
     });
   });

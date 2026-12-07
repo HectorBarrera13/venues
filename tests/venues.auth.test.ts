@@ -240,7 +240,7 @@ describe('Venues API authentication and authorization', () => {
   });
 
   describe('GET /venues', () => {
-    it('excludes unmapped venues and lists mapped venues of every owner for any authenticated role', async () => {
+    it('excludes unmapped venues and lists mapped venues publicly and for any authenticated role', async () => {
       const createdA = await request(app)
         .post('/venues')
         .set('Authorization', `Bearer ${ownerToken('owner-a')}`)
@@ -254,10 +254,7 @@ describe('Venues API authentication and authorization', () => {
         .expect(201);
 
       // Before any map is saved (latestMapVersion === 0), neither appears in C5 listing.
-      const beforeMap = await request(app)
-        .get('/venues')
-        .set('Authorization', `Bearer ${organizerToken('organizer-9')}`)
-        .expect(200);
+      const beforeMap = await request(app).get('/venues').expect(200);
       expect(beforeMap.body).toEqual({
         data: [],
         pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
@@ -268,6 +265,13 @@ describe('Venues API authentication and authorization', () => {
           ? new Venue({ ...venue.toJSON(), latestMapVersion: 1 })
           : venue
       );
+
+      const publicResponse = await request(app).get('/venues').expect(200);
+      expect(publicResponse.body.pagination.total).toBe(2);
+      expect(publicResponse.body.data.map((venue: { ownerId: string }) => venue.ownerId).sort()).toEqual([
+        'owner-a',
+        'owner-b',
+      ]);
 
       for (const jwtToken of [organizerToken('organizer-9'), fanToken('fan-5')]) {
         const response = await request(app)
@@ -299,27 +303,30 @@ describe('Venues API authentication and authorization', () => {
       }
     });
 
-    it('returns 401 without a token', async () => {
-      await request(app).get('/venues').expect(401);
-    });
+    it('succeeds without a token or even with an expired Authorization header', async () => {
+      await request(app).get('/venues').expect(200);
 
-    it('returns 401 for an expired token', async () => {
       const expired = token(roles.ORGANIZER, 'organizer-9', { expiresIn: -60 });
-
       await request(app)
         .get('/venues')
         .set('Authorization', `Bearer ${expired}`)
-        .expect(401);
+        .expect(200);
     });
   });
 
   describe('GET /venues/:id', () => {
-    it('returns the venue (even with latestMapVersion 0) for any authenticated role', async () => {
+    it('returns the venue (even with latestMapVersion 0) publicly and for any authenticated role', async () => {
       const created = await request(app)
         .post('/venues')
         .set('Authorization', `Bearer ${ownerToken('owner-42')}`)
         .send(validPayload)
         .expect(201);
+
+      const publicResponse = await request(app)
+        .get(`/venues/${created.body.id}`)
+        .expect(200);
+      expect(publicResponse.body).toEqual(created.body);
+      expect(publicResponse.body.latestMapVersion).toBe(0);
 
       for (const jwtToken of [organizerToken('organizer-9'), fanToken('fan-5')]) {
         const response = await request(app)
@@ -332,17 +339,12 @@ describe('Venues API authentication and authorization', () => {
       }
     });
 
-    it('returns 404 for an unknown venue', async () => {
+    it('returns 404 for an unknown venue without authentication', async () => {
       const response = await request(app)
         .get('/venues/does-not-exist')
-        .set('Authorization', `Bearer ${ownerToken('owner-42')}`)
         .expect(404);
 
       expect(response.body.error).toContain('does-not-exist');
-    });
-
-    it('returns 401 without a token', async () => {
-      await request(app).get('/venues/any-id').expect(401);
     });
   });
 });
