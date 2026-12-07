@@ -20,7 +20,7 @@ export const AUTH_CONFIG = {
   },
 } as const;
 
-/** Roles accepted on every venue endpoint. */
+/** Partner roles recognized by the service. */
 export const PARTNER_ROLES: readonly string[] = Object.values(AUTH_CONFIG.roles);
 
 /** Compares roles case-insensitively so cosmetic differences are not fatal. */

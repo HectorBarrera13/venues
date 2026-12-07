@@ -37,9 +37,9 @@ implemented yet.
 
 ## 2. Authentication & Authorization
 
-Venue routes require a valid JWT bearer access token. Verification happens in the backend
+Write routes (`POST /venues`, `POST /venues/{id}/map`) require a valid JWT bearer access token with the `VENUE_OWNER` role. Verification happens in the backend
 (`src/middleware/authenticate.ts` + `src/middleware/requireRole.ts`); the front-end is never trusted.
-Read endpoints (`GET /venues`, `GET /venues/{id}`) accept any authenticated role (`VENUE_OWNER`, `ORGANIZER`, `FAN`, etc.); write endpoints require `VENUE_OWNER`.
+Read endpoints (`GET /venues`, `GET /venues/{id}`, `GET /venues/{id}/map`) and health/readiness probes are **public** and do not require authentication.
 
 ### Route Authorization Table
 
@@ -51,11 +51,11 @@ On the shared platform gateway, **`/venues` is the only public path prefix** own
 | `GET` | `/venues/health` | Public (none) | Process liveness (gateway `/venues` prefix) |
 | `GET` | `/ready` | Public (none) | Store readiness (`venue-db`, root / internal probe) |
 | `GET` | `/venues/ready` | Public (none) | Store readiness (`venue-db`, gateway `/venues` prefix) |
-| `GET` | `/venues` | Authenticated (any role) | Returns only venues with `latestMapVersion >= 1` |
-| `GET` | `/venues/{id}` | Authenticated (any role) | Returns venue metadata including `latestMapVersion` |
+| `GET` | `/venues` | Public (none) | Returns only venues with `latestMapVersion >= 1` |
+| `GET` | `/venues/{id}` | Public (none) | Returns venue metadata including `latestMapVersion` |
 | `POST` | `/venues` | Authenticated (`VENUE_OWNER`) | `403` for other roles |
 | `POST` | `/venues/{id}/map` | Authenticated (`VENUE_OWNER` + owner) | `201` new immutable version; `403` other roles or non-owner |
-| `GET` | `/venues/{id}/map` | Authenticated (`VENUE_OWNER`, `ORGANIZER`) | `200` latest or `?version=N`; `400` on invalid `version`; `404` venue without map |
+| `GET` | `/venues/{id}/map` | Public (none) | `200` latest or `?version=N`; `400` on invalid `version`; `404` venue without map |
 
 | Header | Description | Example Value |
 |---|---|---|
@@ -143,7 +143,7 @@ Paginated search across registered venues that have at least one saved map (`lat
 
 - **Method**: `GET`
 - **Path**: `/venues` (**deprecated** internal alias: `/api/venues`)
-- **Authentication**: Required (any authenticated role; `401` if missing/invalid)
+- **Authentication**: None (Public)
 - **Query parameters**:
 
   | Name | Type | Default | Rule |
@@ -190,7 +190,6 @@ Paginated search across registered venues that have at least one saved map (`lat
     { "error": "Invalid coordinates or radius" }
     ```
     Incomplete location triplets (`lat` without `lng`/`radius_km`), invalid pagination (`page`/`limit`), or invalid `country`/`city`/`name` also return `400`.
-  - `401 Unauthorized`: Missing or invalid authentication token.
 
 ---
 
@@ -269,10 +268,9 @@ Returns a single venue (including `latestMapVersion` and `ownerId`, without map 
 
 - **Method**: `GET`
 - **Path**: `/venues/{id}` (**deprecated** internal alias: `/api/venues/{id}`)
-- **Authentication**: Required (any authenticated role)
+- **Authentication**: None (Public)
 - **Response**: `200 OK` with the venue object (same shape as `3.4`)
 - **Error Responses**:
-  - `401 Unauthorized`: Missing or invalid authentication token.
   - `404 Not Found`: No venue exists with that ID.
     ```json
     {
@@ -289,7 +287,7 @@ Full format, rules and examples: [`docs/map-format.md`](map-format.md).
 | Method | Path | Roles | Statuses |
 |---|---|---|---|
 | `POST` | `/venues/{id}/map` | `VENUE_OWNER` + owner of the venue | `201`, `400`, `401`, `403`, `404`, `422` |
-| `GET` | `/venues/{id}/map[?version=N]` | any authenticated partner role | `200`, `400`, `401`, `404` |
+| `GET` | `/venues/{id}/map[?version=N]` | Public (none) | `200`, `400`, `404` |
 
 Both are also mounted under `/api/venues/{id}/map` (**deprecated** internal compatibility alias). Map bodies may be up to 10 MB.
 

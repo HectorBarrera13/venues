@@ -288,11 +288,11 @@ describe('C4-info & C5 Read and Search Routes (VEN-301..VEN-309)', () => {
       }
     });
 
-    it('mirrors routes under /api/venues and enforces 401 when unauthenticated', async () => {
-      await request(app).get('/api/venues?country=ES').set('Authorization', FAN).expect(200);
-      await request(app).get('/api/venues/venue-riviera').set('Authorization', FAN).expect(200);
-      await request(app).get('/venues').expect(401);
-      await request(app).get('/venues/venue-riviera').expect(401);
+    it('allows unauthenticated public reads on both /venues and /api/venues', async () => {
+      await request(app).get('/venues').expect(200);
+      await request(app).get('/venues/venue-riviera').expect(200);
+      await request(app).get('/api/venues?country=ES').expect(200);
+      await request(app).get('/api/venues/venue-riviera').expect(200);
     });
   });
 });

@@ -85,10 +85,10 @@ describe('Backend <-> OpenAPI contract (VEN-702)', () => {
   });
 
   describe('GET /venues (C5)', () => {
-    it('200 OK matches VenuePage schema (listing and geospatial search)', async () => {
+    it('200 OK matches VenuePage schema without auth (listing and geospatial search)', async () => {
       const mapped = buildVenue({ id: VENUE_UUID, latestMapVersion: 1 });
       jest.spyOn(venueRepository, 'findPage').mockResolvedValue({ items: [mapped], total: 1 });
-      const listRes = await request(app).get('/venues').set('Authorization', ORGANIZER).expect(200);
+      const listRes = await request(app).get('/venues').expect(200);
       expectToMatchContract(listRes);
 
       jest.spyOn(venueRepository, 'search').mockResolvedValue({
@@ -97,37 +97,26 @@ describe('Backend <-> OpenAPI contract (VEN-702)', () => {
       });
       const geoRes = await request(app)
         .get('/venues?lat=19.42&lng=-99.19&radius_km=10')
-        .set('Authorization', ORGANIZER)
         .expect(200);
       expectToMatchContract(geoRes);
     });
 
-    it('400 Bad Request matches Error schema', async () => {
-      const res = await request(app).get('/venues?lat=95&lng=-99&radius_km=-1').set('Authorization', ORGANIZER).expect(400);
-      expectToMatchContract(res);
-    });
-
-    it('401 Unauthorized matches Error schema', async () => {
-      const res = await request(app).get('/venues').expect(401);
+    it('400 Bad Request matches Error schema without auth', async () => {
+      const res = await request(app).get('/venues?lat=95&lng=-99&radius_km=-1').expect(400);
       expectToMatchContract(res);
     });
   });
 
   describe('GET /venues/{id} (C4-info)', () => {
-    it('200 OK matches Venue schema', async () => {
+    it('200 OK matches Venue schema without auth', async () => {
       jest.spyOn(venueRepository, 'findById').mockResolvedValue(buildVenue({ id: VENUE_UUID, latestMapVersion: 2 }));
-      const res = await request(app).get(`/venues/${VENUE_UUID}`).set('Authorization', ORGANIZER).expect(200);
+      const res = await request(app).get(`/venues/${VENUE_UUID}`).expect(200);
       expectToMatchContract(res);
     });
 
-    it('401 Unauthorized matches Error schema', async () => {
-      const res = await request(app).get('/venues/venue-1').expect(401);
-      expectToMatchContract(res);
-    });
-
-    it('404 Not Found matches Error schema', async () => {
+    it('404 Not Found matches Error schema without auth', async () => {
       jest.spyOn(venueRepository, 'findById').mockResolvedValue(null);
-      const res = await request(app).get('/venues/missing').set('Authorization', ORGANIZER).expect(404);
+      const res = await request(app).get('/venues/missing').expect(404);
       expectToMatchContract(res);
     });
   });
@@ -178,36 +167,25 @@ describe('Backend <-> OpenAPI contract (VEN-702)', () => {
   });
 
   describe('GET /venues/{id}/map (C4-map)', () => {
-    it('200 OK matches MapVersion schema', async () => {
+    it('200 OK matches MapVersion schema without auth', async () => {
       jest.spyOn(venueRepository, 'findById').mockResolvedValue(buildVenue({ latestMapVersion: 1 }));
       jest.spyOn(mapVersionRepository, 'findLatest').mockResolvedValue(
         new MapVersion({ venueId: 'venue-1', version: 1, createdAt: '2026-11-19T12:00:00.000Z', ...validMap }),
       );
-      const res = await request(app).get('/venues/venue-1/map').set('Authorization', ORGANIZER).expect(200);
+      const res = await request(app).get('/venues/venue-1/map').expect(200);
       expectToMatchContract(res);
     });
 
-    it('400 Bad Request matches Error schema', async () => {
-      const res = await request(app).get('/venues/venue-1/map?version=0').set('Authorization', ORGANIZER).expect(400);
+    it('400 Bad Request matches Error schema without auth', async () => {
+      const res = await request(app).get('/venues/venue-1/map?version=0').expect(400);
       expectToMatchContract(res);
     });
 
-    it('401 Unauthorized matches Error schema', async () => {
-      const res = await request(app).get('/venues/venue-1/map').expect(401);
-      expectToMatchContract(res);
-    });
-
-    it('403 Forbidden matches Error schema', async () => {
-      const unknownRole = bearer('FAN', 'fan-1');
-      const res = await request(app).get('/venues/venue-1/map').set('Authorization', unknownRole).expect(403);
-      expectToMatchContract(res);
-    });
-
-    it('404 Not Found matches Error schema', async () => {
+    it('404 Not Found matches Error schema without auth', async () => {
       // ADR-002: getMap answers from the version log, so "no map" is an empty log.
       jest.spyOn(venueRepository, 'findById').mockResolvedValue(buildVenue({ latestMapVersion: 0 }));
       jest.spyOn(mapVersionRepository, 'findLatest').mockResolvedValue(null);
-      const res = await request(app).get('/venues/venue-1/map').set('Authorization', ORGANIZER).expect(404);
+      const res = await request(app).get('/venues/venue-1/map').expect(404);
       expectToMatchContract(res);
     });
   });

@@ -7,8 +7,8 @@ import requireRole from '../middleware/requireRole';
 
 const router = Router();
 
-router.get('/', authenticate, venueReadController.list);
-router.get('/:id', authenticate, venueReadController.getById);
+router.get('/', venueReadController.list);
+router.get('/:id', venueReadController.getById);
 router.post('/', authenticate, requireRole(AUTH_CONFIG.roles.VENUE_OWNER), venueController.create);
 
 export default router;

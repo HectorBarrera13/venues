@@ -76,8 +76,7 @@ Developed and maintained by **Team SubAgentes**.
    npm run token:make -- --role VENUE_OWNER --sub owner-1 --expired
    ```
 
-   Every venue business endpoint requires `Authorization: Bearer <token>`. `POST /venues` additionally requires
-   the `VENUE_OWNER` role, and the venue owner is always taken from the token `sub` claim. On the shared platform gateway, **`/venues` is the only public prefix** (serving `/venues`, `/venues/{id}`, `/venues/{id}/map`, and the unauthenticated `/venues/health` and `/venues/ready` probes; `/health` and `/ready` also remain at the root for internal/container probes). The full auth contract lives in [`src/auth/authConfig.ts`](src/auth/authConfig.ts).
+   Write endpoints (`POST /venues`, `POST /venues/{id}/map`) require `Authorization: Bearer <token>` with the `VENUE_OWNER` role, and the venue owner is always taken from the token `sub` claim. Read endpoints (`GET /venues`, `GET /venues/{id}`, `GET /venues/{id}/map`) and probes are public. On the shared platform gateway, **`/venues` is the only public prefix** (serving `/venues`, `/venues/{id}`, `/venues/{id}/map`, and the unauthenticated `/venues/health` and `/venues/ready` probes; `/health` and `/ready` also remain at the root for internal/container probes). The full auth contract lives in [`src/auth/authConfig.ts`](src/auth/authConfig.ts).
 
 ### Running Locally
 

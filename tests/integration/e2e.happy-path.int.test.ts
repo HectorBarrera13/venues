@@ -182,7 +182,6 @@ describe('Venues full lifecycle E2E (VEN-704)', () => {
 
     const readV1Res = await request(app)
       .get(`/venues/${rivieraId}/map?version=1`)
-      .set('Authorization', ORGANIZER)
       .expect(200);
     expectToMatchContract(readV1Res);
     expect(readV1Res.body.version).toBe(1);
@@ -196,10 +195,9 @@ describe('Venues full lifecycle E2E (VEN-704)', () => {
     expect(readLatestRes.body.version).toBe(2);
     expect(readLatestRes.body.zones).toHaveLength(4);
 
-    // 4. Geospatial search around Puerta del Sol (40.4168, -3.7038): excludes unmapped venue, includes distance_km sorted ASC
+    // 4. Geospatial search around Puerta del Sol (40.4168, -3.7038): public, excludes unmapped venue, includes distance_km sorted ASC
     const geoRes = await request(app)
       .get('/venues?lat=40.4168&lng=-3.7038&radius_km=20')
-      .set('Authorization', ORGANIZER)
       .expect(200);
     expectToMatchContract(geoRes);
     expect(geoRes.body.data).toHaveLength(2);
@@ -217,10 +215,9 @@ describe('Venues full lifecycle E2E (VEN-704)', () => {
     expect(nameRes.body.data[0].id).toBe(rivieraId);
     expect(nameRes.body.data[0].latestMapVersion).toBe(2);
 
-    // 6. Another user opens venue in read-only (200 on GET, ownerId !== caller, 403 on POST map)
+    // 6. Public detail read (200 without auth) and non-owner write protection (403 on POST map)
     const detailRes = await request(app)
       .get(`/venues/${rivieraId}`)
-      .set('Authorization', OWNER_B)
       .expect(200);
     expectToMatchContract(detailRes);
     expect(detailRes.body.ownerId).toBe('owner-alice');

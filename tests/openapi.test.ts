@@ -49,6 +49,29 @@ describe('OpenAPI contract', () => {
     }
   });
 
+  it('documents public GET read operations without auth and protected POST write operations with bearerAuth', () => {
+    const publicGets = [
+      '/venues',
+      '/api/venues',
+      '/venues/{id}',
+      '/api/venues/{id}',
+      '/venues/{id}/map',
+      '/api/venues/{id}/map',
+    ];
+    for (const pathName of publicGets) {
+      const op = paths[pathName].get as Operation & { security?: unknown };
+      expect(op.security).toBeUndefined();
+      expect(op.responses).not.toHaveProperty('401');
+      expect(op.responses).not.toHaveProperty('403');
+    }
+
+    const protectedPosts = ['/venues', '/api/venues', '/venues/{id}/map', '/api/venues/{id}/map'];
+    for (const pathName of protectedPosts) {
+      const op = paths[pathName].post as Operation & { security?: unknown };
+      expect(op.security).toEqual([{ bearerAuth: [] }]);
+    }
+  });
+
   it('documents the search query parameters of GET /venues', () => {
     const names = (paths['/venues'].get as any).parameters.map((parameter: { name: string }) => parameter.name);
     expect(names).toEqual(['page', 'limit', 'lat', 'lng', 'radius_km', 'country', 'city', 'name']);
